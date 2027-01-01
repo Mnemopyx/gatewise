@@ -106,19 +106,24 @@ An agent may choose and simulate mappings over MCP. Whether one matches is for G
 - While an input holds a gate, as a low one does a NAND, no other input wakes it.
 - To or from an unknown level there may have been an edge: the program is told that it is not sure.
 
-## Computing on demand
+## Modes of computation
 
-**Decided (2027-01-01).** Besides events going forward, values are computed on demand. What leads only to an output that is latched or not driven need not be computed at all; a change in that output's state may call for it. Not built yet.
+**Decided (2027-01-01).** There are two:
 
-Proposed:
+1. **Forward, the full tree.** Every event goes on to all it reaches. This is what is built.
+2. **Triggered.** What leads only to an output that is latched or not driven is not computed. A change in that output's state activates the branch behind it, backward, and that starts forward propagation along the path to the output.
 
-- **Wanted.** An output is wanted if it is marked (in view, watched) or if an input wants it. A closed latch does not want its data, a disabled tri-state output not its, a flip-flop wants its data only at the edge. This goes backward through gates, and stops at what has state: a flip-flop must take every edge, wanted or not, and so calls for its data at each.
-- **Unwanted logic sleeps.** A change that reaches it marks it, and all after it, as out of date, once. Nothing is queued or run.
-- **Called for, it catches up.** If all that leads to it has been still for longer than its longest path takes, its levels follow from its inputs and no time is involved. Otherwise it is run again over that last stretch, from a short history of the signals it starts from, so that it also has what is still on its way. The result must be exactly that of going forward: this is how it is to be tested.
-- **Loops with no gate that closes them never sleep,** as no stretch of the past is long enough for them.
-- Setup and hold are checked on the same call: when the data last changed comes with its level.
+Proposed, for the second:
 
-Trial of 2027-01-01, in throwaway code: the clocked circuit below, each flip-flop calling for its data at each edge, with only settled logic. All flip-flops were as in the simulation for 60 cycles. It took 7 µs for each cycle and not 34 with 1,000 nodes, 111 and not 304 with 10,000, 1.1 ms and not 2.8 with 100,000. Every flip-flop there wants its data at every edge; registers that seldom load, and buses where one of many drives, should gain more.
+- **One engine.** Both modes deliver and wake in the same way. In the second a node also has to be active to wake; in the first all are, always. The first is what the second is tested against: at every output that is wanted, each change must be the same.
+- **What triggers.** A latch that opens, a tri-state output that is enabled, a clock edge at a flip-flop, an output that comes into view or is watched.
+- **Backward** it goes through gates until it meets what has state, a port, or a node that is active already. What has state always runs: a flip-flop must take every edge. Loops with no gate that closes them always run too, as activation would have no place to begin.
+- **Forward** it begins where backward ended. In a real circuit the levels would have been on their way all along, so the branch begins in the past: as long ago as its longest path takes, from a short history of the signals it begins with. It is at the present when that stretch is done, with what is still on its way queued. Where the trigger is known ahead, as the edge of a steady clock is, it can be activated that much earlier, and needs no past.
+- **A short cut.** If the signals it begins with have been still for that long, its levels follow from them with no events.
+- **At rest again.** When the trigger ends, the branch is no longer active, and changes stop where they reach it.
+- Setup and hold are checked as it arrives: when the data last changed comes with its level.
+
+Trial of 2027-01-01, in throwaway code, of the short cut alone: the clocked circuit below, each flip-flop calling for its data at each edge. All flip-flops were as in the simulation for 60 cycles. It took 7 µs for each cycle and not 34 with 1,000 nodes, 111 and not 304 with 10,000, 1.1 ms and not 2.8 with 100,000. Every branch is activated there in every cycle, so it says nothing of what is gained by those that are not.
 
 ## Speed
 
