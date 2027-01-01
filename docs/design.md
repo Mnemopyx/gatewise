@@ -111,19 +111,19 @@ An agent may choose and simulate mappings over MCP. Whether one matches is for G
 **Decided (2027-01-01).** There are two:
 
 1. **Forward, the full tree.** Every event goes on to all it reaches. This is what is built.
-2. **Triggered.** What leads only to an output that is latched or not driven is not computed. A change in that output's state activates the branch behind it, backward, and that starts forward propagation along the path to the output.
+2. **Triggered.** What leads only to an output that is latched or not driven is not computed. A change in that output's state activates, backward, the path from the output to its sources, and that starts forward propagation along it. Only that path is active. Where a net on it also goes to nodes off the path, the first of those has its inputs updated, and it goes no further.
 
 Proposed, for the second:
 
-- **One engine.** Both modes deliver and wake in the same way. In the second a node also has to be active to wake; in the first all are, always. The first is what the second is tested against: at every output that is wanted, each change must be the same.
+- **One engine.** Both modes deliver and wake in the same way. In the second a node also has to be active to wake; in the first all are, always. Delivery writes the input of every node a net goes to, active or not. The first is what the second is tested against: at every output that is wanted, each change must be the same.
 - **What triggers.** A latch that opens, a tri-state output that is enabled, a clock edge at a flip-flop, an output that comes into view or is watched.
-- **Backward** it goes through gates until it meets what has state, a port, or a node that is active already. What has state always runs: a flip-flop must take every edge. Loops with no gate that closes them always run too, as activation would have no place to begin.
-- **Forward** it begins where backward ended. In a real circuit the levels would have been on their way all along, so the branch begins in the past: as long ago as its longest path takes, from a short history of the signals it begins with. It is at the present when that stretch is done, with what is still on its way queued. Where the trigger is known ahead, as the edge of a steady clock is, it can be activated that much earlier, and needs no past.
+- **Backward** it goes through gates until it meets what has state, a port, or a net that is active already: the input there is up to date, as it was written all along. So paths that share a net build on each other. A gate held by one input need not have the others activated until the hold ends. What has state always runs: a flip-flop must take every edge. Loops with no gate that closes them always run too, as activation would have no place to begin.
+- **Forward** it begins where backward ended. In a real circuit the levels would have been on their way all along, so the path begins in the past: as long ago as its longest way through takes, from a short history of the signals it begins with. It is at the present when that stretch is done, with what is still on its way queued. Where the trigger is known ahead, as the edge of a steady clock is, it can be activated that much earlier, and needs no past.
 - **A short cut.** If the signals it begins with have been still for that long, its levels follow from them with no events.
-- **At rest again.** When the trigger ends, the branch is no longer active, and changes stop where they reach it.
+- **At rest again.** A node counts the active paths it is on. When the last one's trigger ends it is no longer active: its inputs are still written by nets that are, and it sends nothing on.
 - Setup and hold are checked as it arrives: when the data last changed comes with its level.
 
-Trial of 2027-01-01, in throwaway code, of the short cut alone: the clocked circuit below, each flip-flop calling for its data at each edge. All flip-flops were as in the simulation for 60 cycles. It took 7 µs for each cycle and not 34 with 1,000 nodes, 111 and not 304 with 10,000, 1.1 ms and not 2.8 with 100,000. Every branch is activated there in every cycle, so it says nothing of what is gained by those that are not.
+Trial of 2027-01-01, in throwaway code, of the short cut alone: the clocked circuit below, each flip-flop calling for its data at each edge. All flip-flops were as in the simulation for 60 cycles. It took 7 µs for each cycle and not 34 with 1,000 nodes, 111 and not 304 with 10,000, 1.1 ms and not 2.8 with 100,000. Nearly every node is on an active path there in every cycle, so it says nothing of what is gained by those that are not.
 
 ## Speed
 
