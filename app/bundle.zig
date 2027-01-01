@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Puts the page, its script, the Wasm and a design to show into one file
-//! that a browser opens as it is: bundle <page> <script> <wasm>.
+//! Puts the page, its scripts, the Wasm and a design to show into one file
+//! that a browser opens as it is: bundle <page> <wasm> <scripts>.
 
 const std = @import("std");
 const computer = @import("computer");
@@ -8,10 +8,12 @@ const computer = @import("computer");
 pub fn main(init: std.process.Init) !void {
     const a = init.arena.allocator();
     const args = try init.minimal.args.toSlice(a);
-    if (args.len != 4) return error.Usage;
-    var files: [3][]const u8 = undefined;
-    for (&files, args[1..]) |*f, path| f.* = try std.Io.Dir.cwd().readFileAlloc(init.io, path, a, .limited(1 << 26));
-    const page, const script, const wasm = files;
+    if (args.len < 4) return error.Usage;
+    const files = try a.alloc([]const u8, args.len - 1);
+    for (files, args[1..]) |*f, path| f.* = try std.Io.Dir.cwd().readFileAlloc(init.io, path, a, .limited(1 << 26));
+    const page = files[0];
+    const wasm = files[1];
+    const script = try std.mem.join(a, "\n", files[2..]);
 
     var netlist: std.Io.Writer.Allocating = .init(a);
     try computer.write(&netlist.writer, .chips, 1);

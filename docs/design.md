@@ -326,7 +326,9 @@ Built so far:
 - `src/draw` is the one list of drawing commands: rectangles and glyphs in order, drawn in one call.
 - `src/wave` records the outputs on show, a quantum at a time, and draws them. Changes too close to be told apart are one solid piece, so that a pulse of a picosecond shows however far one is zoomed out, and a frame costs by its pixels and not by the changes in it: 0.4 to 1.1 ms of Wasm for twelve rows in 2,400 by 1,000 pixels, from 8 us to 20 ms in view.
 - `app/view.zig` simulates as far as the view looks, a little between frames: 20 ms of the computer in a quarter of a second. At that it stops, as every change is kept.
-- `app/page.js` has the canvas, the GPU, the pointer and the clock, and decides nothing.
+- `app/page.js` has the canvas, the pointer and the clock, and decides nothing. `app/webgpu.js` draws the list, and `app/webgl2.js` does where there is no WebGPU.
+
+**Decided (2027-01-01).** WebGL2 where a browser has no WebGPU, as Chrome on Linux with AMD graphics has not without a flag. Both draw the same list, with HarfBuzz's shader in two languages; WebGL2 reads the outlines from a texture, as it has no storage buffers. WebGPU that is only a program, with no GPU, gives way to WebGL2 too. `scripts/same-picture.js` holds the two together: of two million pixels some tens differ, at the edges of glyphs, by rounding. What only WebGPU can do, such as computing on the GPU, must not be needed to draw.
 
 Libraries for text, built for Wasm and tried in Node (2027-01-01), Liberation Sans:
 

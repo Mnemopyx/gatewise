@@ -102,10 +102,15 @@ pub const Face = struct {
     }
 };
 
-/// WGSL for a fragment shader: `_hb_gpu_slug` says how much of a pixel a
+pub const Language = enum { wgsl, glsl };
+
+/// Helpers for a fragment shader: `_hb_gpu_slug` says how much of a pixel a
 /// glyph covers.
-pub fn shader() []const u8 {
-    return std.mem.span(hb.hb_gpu_shader_source(hb.HB_GPU_SHADER_STAGE_FRAGMENT, hb.HB_GPU_SHADER_LANG_WGSL));
+pub fn shader(language: Language) []const u8 {
+    return std.mem.span(hb.hb_gpu_shader_source(hb.HB_GPU_SHADER_STAGE_FRAGMENT, switch (language) {
+        .wgsl => hb.HB_GPU_SHADER_LANG_WGSL,
+        .glsl => hb.HB_GPU_SHADER_LANG_GLSL,
+    }));
 }
 
 comptime {

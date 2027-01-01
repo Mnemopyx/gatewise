@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! What is to be drawn, as one list in order: rectangles and glyphs, which
-//! shader.wgsl draws in one call. Places are in pixels, y downwards. It
+//! a `Shader` draws in one call. Places are in pixels, y downwards. It
 //! knows nothing of who shows it.
 
 const std = @import("std");
@@ -9,8 +9,34 @@ const Allocator = std.mem.Allocator;
 
 pub const Glyphs = @import("glyphs.zig").Glyphs;
 
-/// The fragment shader's helpers go before it: `font.shader`.
-pub const shader = @embedFile("shader.wgsl");
+/// What draws a list, as the GPU's maker of programs takes it. The two
+/// languages draw alike: a change to one is made to the other.
+pub const Shader = enum(u32) {
+    /// Both stages, for WebGPU.
+    wgsl,
+    /// For WebGL2, which has the outlines in a texture.
+    vertex_glsl,
+    fragment_glsl,
+    _,
+
+    /// Its parts, to be put one after another; none for an unknown one.
+    pub fn parts(s: Shader) [3][]const u8 {
+        return switch (s) {
+            .wgsl => .{ font.shader(.wgsl), @embedFile("shader.wgsl"), "" },
+            .vertex_glsl => .{ @embedFile("vertex.glsl"), "", "" },
+            .fragment_glsl => .{ glsl_head, font.shader(.glsl), @embedFile("fragment.glsl") },
+            _ => .{ "", "", "" },
+        };
+    }
+
+    const glsl_head =
+        \\#version 300 es
+        \\#define HB_GPU_ATLAS_2D
+        \\precision highp float;
+        \\precision highp int;
+        \\
+    ;
+};
 
 /// As the GPU reads it: red in the lowest byte, alpha in the highest.
 pub const Color = packed struct(u32) {
@@ -30,7 +56,7 @@ pub const Color = packed struct(u32) {
     }
 };
 
-/// One rectangle, and what is in it. The layout is that of shader.wgsl.
+/// One rectangle, and what is in it. The layout is that of the shaders.
 pub const Item = extern struct {
     left: f32,
     top: f32,

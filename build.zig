@@ -44,8 +44,9 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "computer", .module = b.createModule(.{ .root_source_file = b.path("bench/computer.zig") }) }},
     }) }));
     bundle.addFileArg(b.path("app/page.html"));
-    bundle.addFileArg(b.path("app/page.js"));
     bundle.addArtifactArg(web);
+    // The page's own last, as it runs.
+    for ([_][]const u8{ "webgpu", "webgl2", "page" }) |name| bundle.addFileArg(b.path(b.fmt("app/{s}.js", .{name})));
     b.getInstallStep().dependOn(&b.addInstallFile(bundle.captureStdOut(.{}), "gatewise.html").step);
 
     // Against GHDL, and for speed: on their own, not with the tests.

@@ -37,100 +37,35 @@ function open(w) {
   return design;
 }
 
-async function gpu(w) {
-  const adapter = await navigator.gpu?.requestAdapter();
-  if (!adapter) return null;
-  const device = await adapter.requestDevice();
-  const context = canvas.getContext("webgpu");
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  context.configure({ device, format, alphaMode: "opaque" });
-  const module = device.createShaderModule({
-    code: new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.shaderText(), w.shaderLen())),
-  });
-  const over = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
-  const pipeline = await device.createRenderPipelineAsync({
-    layout: "auto",
-    vertex: {
-      module,
-      buffers: [{
-        arrayStride: 40,
-        stepMode: "instance",
-        attributes: [
-          { shaderLocation: 0, offset: 0, format: "float32x4" },
-          { shaderLocation: 1, offset: 16, format: "float32x4" },
-          { shaderLocation: 2, offset: 32, format: "unorm8x4" },
-          { shaderLocation: 3, offset: 36, format: "uint32" },
-        ],
-      }],
-    },
-    fragment: { module, targets: [{ format, blend: { color: over, alpha: over } }] },
-    primitive: { topology: "triangle-strip" },
-  });
-  const size = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  // A buffer that is made anew, twice as large, when it is too small.
-  const growing = (usage) => {
-    let buffer = null;
-    return (bytes) => {
-      const grown = !buffer || buffer.size < bytes;
-      if (grown) {
-        buffer?.destroy();
-        buffer = device.createBuffer({ size: Math.max(bytes * 2, 4096), usage: usage | GPUBufferUsage.COPY_DST });
-      }
-      return [buffer, grown];
-    };
-  };
-  const items = growing(GPUBufferUsage.VERTEX);
-  const outlines = growing(GPUBufferUsage.STORAGE);
-  let bind = null;
-  let sent = 0;
-
-  const paint = () => {
-    const count = w.frame();
-    const memory = w.memory.buffer;
-    const [vertices] = items(count * 40);
-    device.queue.writeBuffer(vertices, 0, memory, w.items(), count * 40);
-    const all = w.outlinesLen() * 16;
-    const [texels, grown] = outlines(Math.max(all, 16));
-    if (grown) {
-      sent = 0;
-      bind = device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: size } }, { binding: 1, resource: { buffer: texels } }],
-      });
+// A drawer, which has `paint`, and calls its `again` when what it painted is
+// lost: WebGPU, or else WebGL2. The address may ask for one: #webgl2.
+async function drawer(w) {
+  const asked = location.hash.slice(1);
+  const ways = { webgpu, webgl2 };
+  for (const way of asked in ways ? [asked] : Object.keys(ways)) {
+    try {
+      const d = await ways[way](w, way === asked);
+      if (d) return d;
+    } catch (e) {
+      console.error(way, e);
     }
-    if (all > sent) device.queue.writeBuffer(texels, sent, memory, w.outlines() + sent, all - sent);
-    sent = all;
-    device.queue.writeBuffer(size, 0, new Float32Array([canvas.width, canvas.height, 0, 0]));
-    const ground = w.ground();
-    const part = (shift) => ((ground >>> shift) & 255) / 255;
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [{
-        view: context.getCurrentTexture().createView(),
-        loadOp: "clear",
-        storeOp: "store",
-        clearValue: { r: part(0), g: part(8), b: part(16), a: 1 },
-      }],
-    });
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bind);
-    pass.setVertexBuffer(0, vertices);
-    pass.draw(4, count);
-    pass.end();
-    device.queue.submit([encoder.finish()]);
-  };
-  return { paint, device };
+  }
+  return null;
+}
+
+function shader(w, which) {
+  const length = w.shaderLen(which);
+  return new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.shaderText(), length));
 }
 
 const w = await load();
 if (!w.start()) throw new Error("out of memory");
 const design = open(w);
-const screen = await gpu(w).catch((e) => void console.error(e));
-if (!screen) fail("This needs WebGPU, which this browser does not offer here. Current Chrome, Edge, Brave and Safari have it; on some systems it has to be switched on.");
+const screen = await drawer(w);
+if (!screen) fail("This needs WebGPU or WebGL2, and the browser offers neither here. Its hardware acceleration may be switched off in its settings.");
 else run();
 
 function run() {
-  screen.device.lost.then((why) => why.reason !== "destroyed" && fail("The GPU was lost: " + why.message));
   let asked = false;
   let first = true;
   // A frame is drawn only after something changed.
@@ -138,6 +73,7 @@ function run() {
     if (!asked) requestAnimationFrame(frame);
     asked = true;
   };
+  screen.again = ask;
   const frame = () => {
     asked = false;
     const until = performance.now() + 8;

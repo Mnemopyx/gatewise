@@ -17,7 +17,7 @@ zig build test                 # the tests, and that it builds for the browser
 zig build -Doptimize=small     # zig-out/gatewise.html: the waveforms, in one page to open
 ```
 
-The page needs a browser with WebGPU.
+The page draws with WebGPU, or with WebGL2 where the browser has no WebGPU. `gatewise.html#webgl2` and `gatewise.html#webgpu` ask for one of them.
 
 ## Licence
 

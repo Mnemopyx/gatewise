@@ -17,6 +17,7 @@ zig build test                        # all tests
 zig build test -Dtest-filter=latch    # the tests about what changed
 zig build ghdl-check -- 300           # random circuits and chips against GHDL (apt install ghdl), after a change to src/sim or src/parts
 zig build -Doptimize=small            # zig-out/gatewise.html, the app in one page
+node scripts/same-picture.js          # after that: WebGPU and WebGL2 draw alike (needs Playwright)
 zig build bench                       # how fast the simulation is
 zig build computer                    # a small computer against GHDL: alike, and how fast (apt install ghdl-mcode ghdl-llvm)
 ```

@@ -30,15 +30,18 @@ export fn start() bool {
     face = gatewise.font.Face.init(gatewise.font.inter) catch return false;
     glyphs = .{ .gpa = gpa, .face = &face };
     list = .{ .gpa = gpa, .glyphs = &glyphs };
-    shader = std.mem.concat(gpa, u8, &.{ gatewise.font.shader(), draw.shader }) catch return false;
     return true;
 }
 
+/// A `draw.Shader`, until the next call: how long it is, 0 without memory.
+export fn shaderLen(which: u32) usize {
+    gpa.free(shader);
+    const parts = @as(draw.Shader, @fromBackingInt(which)).parts();
+    shader = std.mem.concat(gpa, u8, &parts) catch "";
+    return shader.len;
+}
 export fn shaderText() [*]const u8 {
     return shader.ptr;
-}
-export fn shaderLen() usize {
-    return shader.len;
 }
 
 /// Adds a row for each of `names` in the design that `simulate` made, before
