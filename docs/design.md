@@ -1,0 +1,127 @@
+# Gatewise: design
+
+Nothing here is built yet. **Decided** marks what Mnemopyx has settled, with the date; the rest is proposed.
+
+## Purpose
+
+**Decided (2027-01-01).** Digital logic simulation, synchronous and asynchronous, for retro-computing design, where a gate-level design may be realized by a network of standard ICs.
+
+A designer starts with conceptual elements, such as latches and muxes, that contain gates. ICs are then mapped onto gates and signal lines, possibly in several ways. The two levels inform each other and are tracked against each other as the design changes.
+
+## Where it runs
+
+**Decided (2027-01-01).** In a browser, as Wasm, first; natively second.
+
+Proposed:
+
+- Gatewise is Zig compiled to `wasm32-freestanding`. It starts no thread, reads no file and asks no clock: the page gives it what it needs.
+- The simulation runs in a worker, so that the page stays quick. One thread to begin with; several need shared memory, and so a page served as cross-origin isolated.
+- Castle compiles parts in the page too, so a design needs no server. Each kind of node is a Wasm module, which the browser's engine compiles; they share one memory and one table of functions.
+- The same library serves a native program later, and with it MCP, which a page cannot offer directly.
+
+Trials of 2027-01-01, in Chromium 159:
+
+- Castle, unchanged, built for `wasm32-freestanding` (1.3 MB, 385 KB compressed), imports nothing. It compiled two small programs in the page in some 35 to 55 ms each, and both gave the right answer.
+- Nodes run as one call for each kind took 1.2 ns each for 10,000 nodes, against 19 for an indirect call each and 21 for a call from JavaScript each.
+- A small module was compiled and put in place of another in some 30 µs, what the nodes held being kept.
+- gom4z's reactive layer does not build for this target yet: it starts threads and uses 64-bit atomics.
+
+## Time
+
+**Decided (2027-01-01).**
+
+- Time is counted in whole **quanta**. The length of one is selectable; 1 ps is assumed for electronic logic.
+- A signal's propagation delay is worked out forward from the current quantum and queued as a future event. Nothing is fast enough to affect its own quantum, so there is no feedback within one.
+- System clocks are multiples of the quantum. Their delivery has propagation skew like any other signal.
+
+Each quantum has two stages, never mixed:
+
+1. **Deliver.** Every signal due is written to the inputs it goes to, and the nodes to wake are noted. No node code runs.
+2. **Wake.** Each noted node runs once, from its sampling point. It reads its inputs, changes its own state, and queues outputs at least one quantum ahead. It never writes an input.
+
+So the order of work within a stage cannot change the result, and feedback needs no special case.
+
+Proposed:
+
+- Parts give delays in real units. They become quanta when a simulation is built, and the quantum appears nowhere else. A delay under one quantum, and a clock period that is not a whole number of them, are reported.
+- A node waiting at a sampling point keeps no stack: only which point, and its own fields.
+- Nodes waiting at the same point are run together, from one list for each.
+
+## Ideal first, then physical effects
+
+**Decided (2027-01-01).** The base is an ideal simulation with propagation delay. Modifiers that simulate physical effects may be added, among them small random variation in propagation time.
+
+Proposed: a modifier acts only when a signal is sent.
+
+| Kind | Examples |
+|---|---|
+| Fixed | spread between parts, load, length of wire |
+| Shared by a chip, slow | temperature, supply voltage |
+| For each event | noise, clock jitter |
+| Pulses | a gate swallowing a pulse too short for it |
+
+Factors multiply, then offsets add, then the sum is rounded once, to no less than one quantum. What is random comes from a seed, the signal and the event's number, so a run can be repeated. With every modifier at zero the run is exactly the ideal one.
+
+### Latches and rings
+
+**Decided (2027-01-01).** Both kinds of latch are valid: one made of gates that takes time to stabilize, and a direct one. A ring of inverters must work with no other timing element.
+
+Trials of 2027-01-01, in throwaway code:
+
+- Two cross-coupled NORs released in the same quantum never settle with equal fixed delays. With random variation they do: within a few gate delays if gates swallow short pulses, and after up to thousands if they do not.
+- Five inverters started at the same level oscillate five times too fast with equal delays. Random variation with short pulses swallowed brings the ring to its proper period, twice the sum of its delays.
+
+## Wires
+
+Proposed. A wire combines what its drivers give, the stronger over the weaker: driven, weak (a pull-up), held (charge only), none. Two drivers that disagree make it unknown, and are reported by name. "Unstable" is a mark beside the state: about to change, its value not to be relied on.
+
+- A wire released keeps its charge and moves to where its resistors and inputs take it. The times it leaves one level and reaches the other are worked out on release, for each kind of input.
+- An LS input gives current that whoever drives it low must take. Load, levels and where an undriven wire rests are worked out when the simulation is built, not while it runs.
+
+## Input
+
+**Decided (2027-01-01).** A netlist format to begin with, and GravenScript (Castle) for typical code sections. Where it makes sense, trees may be given to Castle directly without text.
+
+Proposed style, not final:
+
+```
+design decoder_glitch
+quantum 1ps
+supply VCC 5V
+
+U1 74HC161
+U2 74HC138
+R1 4.7k
+
+net A0    U1.Q0 U2.A0
+net D0    U3.D0 R1.1  c=50pF
+```
+
+## Mapping gates to ICs
+
+Proposed: the mapping is a part of the design of its own, beside the gates and the ICs, and a gate design may have several. Each entry is unmapped, unchecked, matching, differing (with an example) or stale. The gate design is the reference.
+
+**Decided (2027-01-01).** The goal of a search for mappings: the fewest chips under a speed limit, from a list of approved ICs.
+
+Spare gates are shared across a board, so the fewest chips for each block need not be the fewest for all. A search keeps several candidates for each block and packs what is left over together.
+
+An agent may choose and simulate mappings over MCP. Whether one matches is for Gatewise to say, not the agent.
+
+## Changing a simulation that runs
+
+**Decided (2027-01-01).** Simulations are compiled, and changing a limited part should not mean compiling all of it again.
+
+Proposed: each kind of node is a module of its own, put in place between quanta. Wiring and delays are data and need no compiling.
+
+## A view of it
+
+**Decided (2027-01-01).** In time, a CAD application for the design. A component may show that its output changed, and the state. Changes are filtered into a queue for the UI.
+
+Proposed: the queue names each changed output once, with a count, and the UI reads the newest state.
+
+## Open
+
+- The netlist's final form.
+- Whether swallowing short pulses is a modifier, as above, or part of the base.
+- Whether a wire starts unknown, or from the seed.
+- Whether compiled simulations need an exception in the licence.
