@@ -259,6 +259,7 @@ Tried in the whole simulation:
 - **A wheel of 32 ns and not 16:** with delays as those of chips, 12 to 32 ns, 160 ns and not 200; as before with those of gates. Taken.
 - **One more level of bits over the quanta in use:** no difference.
 - **Slots of 4 to 256 quanta, each a sorted list,** so that the heap is hardly needed: no faster with 1,000 nodes, up to three times slower with 100,000.
+- **Unrolled loops,** over quanta and over the inputs of a wire: no faster. A whole quantum with one change that goes nowhere takes 18 ns, 11 of them to remove the event.
 
 So the queue has little left to give. Fewer events save all that goes with them: components compiled whole, and paths that are not active.
 
