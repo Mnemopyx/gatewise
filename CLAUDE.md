@@ -17,6 +17,10 @@ zig build test                        # all tests
 zig build test -Dtest-filter=latch    # the tests about what changed
 ```
 
+Behind a proxy Zig cannot fetch: with Graven checked out beside, `python3 ../graven/scripts/zig-prefetch.py --root .` caches the packages.
+
+Each part of Gatewise is a library of its own under `src/`, a module in `build.zig`. `app/web.zig` is all that JavaScript may call; keep it small, as the interface is to be an app over WebGPU and not one of HTML and JavaScript.
+
 Expected results come from calculation or from datasheets, not from what an earlier run gave.
 
 The browser comes first: all of `src` must build for `wasm32-freestanding` (`zig build test` checks it), so no threads, files or clocks there, and no 64-bit atomics.

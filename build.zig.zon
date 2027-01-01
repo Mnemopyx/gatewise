@@ -3,6 +3,13 @@
     .version = "0.1.0",
     .fingerprint = 0xdb885118e2dbbc42,
     .minimum_zig_version = "0.17.0",
-    .dependencies = .{},
-    .paths = .{ "build.zig", "build.zig.zon", "src", "docs", "LICENSE", "README.md" },
+    .dependencies = .{
+        // gom4z (the Graven Object Model, MIT): units. Pinned by commit, the
+        // one Castle pins. To change both at once: zig build --fork=../gom4z.
+        .gom4z = .{
+            .url = "git+https://github.com/Mnemopyx/gom4z#6f88256f6c0055892e31697665b6b363cc3102b2",
+            .hash = "gom4z-0.1.0-EMBLUYDwDgDeoQC4mftQQUhgS8M19mxAqvNU2Iqz2psC",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "app", "docs", "LICENSE", "README.md" },
 }

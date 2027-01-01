@@ -1,6 +1,6 @@
 # Gatewise: design
 
-Nothing here is built yet. **Decided** marks what Mnemopyx has settled, with the date; the rest is proposed.
+Built so far: the netlist reader. **Decided** marks what Mnemopyx has settled, with the date; the rest is proposed.
 
 ## Purpose
 
@@ -16,6 +16,7 @@ Proposed:
 
 - Gatewise is Zig compiled to `wasm32-freestanding`. It starts no thread, reads no file and asks no clock: the page gives it what it needs.
 - The simulation runs in a worker, so that the page stays quick. One thread to begin with; several need shared memory, and so a page served as cross-origin isolated.
+- The page holds a canvas and the little JavaScript that Wasm needs to reach the browser; it has no interface of its own.
 - Castle compiles parts in the page too, so a design needs no server. Each kind of node is a Wasm module, which the browser's engine compiles; they share one memory and one table of functions.
 - The same library serves a native program later, and with it MCP, which a page cannot offer directly.
 
@@ -82,20 +83,7 @@ Proposed. A wire combines what its drivers give, the stronger over the weaker: d
 
 **Decided (2027-01-01).** A netlist format to begin with, and GravenScript (Castle) for typical code sections. Where it makes sense, trees may be given to Castle directly without text.
 
-Proposed style, not final:
-
-```
-design decoder_glitch
-quantum 1ps
-supply VCC 5V
-
-U1 74HC161
-U2 74HC138
-R1 4.7k
-
-net A0    U1.Q0 U2.A0
-net D0    U3.D0 R1.1  c=50pF
-```
+The format is in [netlist.md](netlist.md); it may still change. It has parts and nets, not yet blocks or mappings.
 
 ## Mapping gates to ICs
 
@@ -115,13 +103,14 @@ Proposed: each kind of node is a module of its own, put in place between quanta.
 
 ## A view of it
 
-**Decided (2027-01-01).** In time, a CAD application for the design. A component may show that its output changed, and the state. Changes are filtered into a queue for the UI.
+**Decided (2027-01-01).** In time, a CAD application for the design, mostly an app over WebGPU and not a traditional one of HTML, CSS and JavaScript. A component may show that its output changed, and the state. Changes are filtered into a queue for the UI.
 
-Proposed: the queue names each changed output once, with a count, and the UI reads the newest state.
+Proposed: the queue names each changed output once, with a count, and the UI reads the newest state. The app is Zig, in Wasm like the simulation, and the two share memory or pass the queue between them.
 
 ## Open
 
-- The netlist's final form.
+- What the app's interface is made with: a library (Graven's is DVUI) or its own. What it owes to text input, the clipboard and screen readers, which HTML gives and a canvas does not.
+- The netlist's final form, and how it says blocks and mappings.
 - Whether swallowing short pulses is a modifier, as above, or part of the base.
 - Whether a wire starts unknown, or from the seed.
 - Whether compiled simulations need an exception in the licence.
