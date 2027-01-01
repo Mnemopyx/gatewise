@@ -28,6 +28,7 @@ pub fn read(gpa: Allocator, source: []const u8) Error!root.Netlist {
         .delay = r.delay,
         .parts = parts,
         .nets = nets,
+        .show = try r.show.toOwnedSlice(r.a),
         .problems = try r.problems.toOwnedSlice(r.a),
         // Last: the allocations above are in it.
         .arena = arena,
@@ -40,6 +41,8 @@ const Draft = struct {
     /// Whether a `net` line was seen, and not only a `supply`.
     wired: bool = false,
     pins: std.ArrayList([]const u8) = .empty,
+    /// Its name as a `drive` line has it.
+    driven: ?[]const u8 = null,
 };
 
 const Reader = struct {
@@ -54,6 +57,7 @@ const Reader = struct {
     line: u32 = 0,
     nets: std.ArrayList(Draft) = .empty,
     net_names: std.StringHashMapUnmanaged(u32) = .empty,
+    show: std.ArrayList([]const u8) = .empty,
     problems: std.ArrayList(root.Problem) = .empty,
 
     fn problem(r: *Reader, word: []const u8, comptime text: []const u8, args: anytype) Error!void {
@@ -90,7 +94,7 @@ const Reader = struct {
 
     fn statement(r: *Reader, words: []const []const u8) Error!void {
         if (words.len == 0) return;
-        const Verb = enum { design, quantum, delay, supply, net };
+        const Verb = enum { design, quantum, delay, supply, net, drive, show };
         const verb = std.meta.stringToEnum(Verb, words[0]) orelse return r.part(words);
         switch (verb) {
             .design => if (try r.exactly(words, 2, "design <name>")) {
@@ -113,6 +117,8 @@ const Reader = struct {
                 d.net.supply = try r.measure(words[2], .voltage, null, "a voltage, as 5V") orelse return;
             },
             .net => try r.net(words),
+            .drive => try r.drive(words),
+            .show => if (words.len < 2) try r.problem(after(words), "expected: show <nets>", .{}) else try r.show.appendSlice(r.a, words[1..]),
         }
     }
 
@@ -127,7 +133,7 @@ const Reader = struct {
         const name = words[0];
         // A misspelt "quantum 1ps" must not pass for a part.
         if (std.mem.findAny(u8, name, "0123456789") == null)
-            return r.problem(name, "{s} is neither design, quantum, delay, supply or net, nor a part, whose name has a number in it (U1)", .{name});
+            return r.problem(name, "{s} is neither design, quantum, delay, supply, net, drive or show, nor a part, whose name has a number in it (U1)", .{name});
         if (std.mem.findAny(u8, name, ".=")) |_| return r.problem(name, "a part's name has no '.' or '=' in it", .{});
         if (words.len < 2) return r.problem(after(words), "expected: <part> <type or value>", .{});
         const got = try r.part_names.getOrPut(r.a, name);
@@ -172,7 +178,7 @@ const Reader = struct {
     fn span(r: *Reader, word: []const u8) Error!?root.Written {
         const q = try r.measure(word, .time, null, "a time, as 9ns") orelse return null;
         if (q.v > 0) return .{ .value = q, .word = word };
-        try r.problem(word, "a delay must be more than nothing", .{});
+        try r.problem(word, "a time here must be more than nothing", .{});
         return null;
     }
 
@@ -207,6 +213,35 @@ const Reader = struct {
                 };
             } else try r.problem(w, "{s} is not a pin, as U1.CP", .{w});
         }
+    }
+
+    fn drive(r: *Reader, words: []const []const u8) Error!void {
+        if (words.len < 3) return r.problem(after(words), "expected: drive <net> <levels>, as 0 1@200ns", .{});
+        const d = try r.draft(words[1]) orelse return;
+        if (d.net.drive.len > 0) return r.problem(words[1], "{s} is driven on another line already; a drive goes on in an indented line", .{words[1]});
+        // Told in `finish` if the net is no `in`.
+        d.driven = words[1];
+        var steps: std.ArrayList(root.Net.Step) = .empty;
+        for (words[2..], 2..) |w, i| {
+            const at = std.mem.findScalar(u8, w, '@');
+            const level = w[0 .. at orelse w.len];
+            if (level.len != 1 or std.mem.findScalar(u8, "01xz", level[0]) == null) {
+                try r.problem(w, "{s} is not a level (0, 1, x or z), nor one and its time, as 1@200ns", .{w});
+                continue;
+            }
+            if (at == null and i != 2) {
+                try r.problem(w, "only the first level may be without a time, as {s}@200ns", .{w});
+                continue;
+            }
+            const when: ?root.Written = if (at) |k| try r.span(w[k + 1 ..]) orelse continue else null;
+            try steps.append(r.a, .{ .level = switch (level[0]) {
+                '0' => .low,
+                '1' => .high,
+                'x' => .unknown,
+                else => .none,
+            }, .at = when });
+        }
+        d.net.drive = steps.items;
     }
 
     fn property(r: *Reader, n: *root.Net, w: []const u8, eq: usize) Error!void {
@@ -291,6 +326,9 @@ const Reader = struct {
                 got.value_ptr.* = d.net.name;
                 try pins.append(r.a, .{ .part = named.index, .name = w[dot + 1 ..] });
             }
+            if (d.driven) |w| if (d.net.port != .in) {
+                if (d.wired) try r.problem(w, "{s} is not an in: only those are driven from outside", .{w}) else try r.problem(w, "there is no net {s}", .{w});
+            };
             out.* = d.net;
             out.pins = try pins.toOwnedSlice(r.a);
         }

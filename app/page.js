@@ -18,23 +18,11 @@ async function load() {
   return instance.exports;
 }
 
-// The design in the page, its first inputs, and the rows to show of it.
-function open(w) {
-  const design = JSON.parse(document.getElementById("design").textContent);
-  const utf8 = new TextEncoder();
-  const write = (at, bytes) => new Uint8Array(w.memory.buffer).set(bytes, at);
-  const text = utf8.encode(design.netlist);
-  write(w.room(text.length), text);
-  const wrong = w.read() || w.simulate();
-  if (wrong) throw new Error(new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.problems(), w.problemsLen())));
-  const names = new Map();
-  for (let i = 0; i < w.netCount(); i++)
-    names.set(new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.netName(i), w.netNameLen(i))), i);
-  for (const [net, level, when] of design.inputs) w.set(names.get(net), level, BigInt(when));
-  const shown = utf8.encode(design.shown);
-  write(w.shortRoom(), shown);
-  if (!w.show(w.shortRoom(), shown.length)) throw new Error("out of memory");
-  return design;
+// Shows a netlist, which is UTF-8.
+function open(w, bytes) {
+  const at = w.room(bytes.length);
+  if (at) new Uint8Array(w.memory.buffer).set(bytes, at);
+  if (!at || !w.open()) throw new Error("out of memory");
 }
 
 // A drawer, which has `paint`, and calls its `again` when what it painted is
@@ -60,7 +48,7 @@ function shader(w, which) {
 
 const w = await load();
 if (!w.start()) throw new Error("out of memory");
-const design = open(w);
+open(w, new TextEncoder().encode(JSON.parse(document.getElementById("design").textContent)));
 const screen = await drawer(w);
 if (!screen) fail("This needs WebGPU or WebGL2, and the browser offers neither here. Its hardware acceleration may be switched off in its settings.");
 else run();
@@ -68,6 +56,8 @@ else run();
 function run() {
   let asked = false;
   let first = true;
+  let piece = 1000;
+  const full = () => fail("There is no memory for this design. Reload the page to go on.");
   // A frame is drawn only after something changed.
   const ask = () => {
     if (!asked) requestAnimationFrame(frame);
@@ -76,10 +66,18 @@ function run() {
   screen.again = ask;
   const frame = () => {
     asked = false;
-    const until = performance.now() + 8;
+    // So much at once that the clock need not be asked often, nor too late.
+    let before = performance.now();
+    const until = before + 8;
     let more;
-    while ((more = w.advance()) === 1 && performance.now() < until);
-    if (more === 2) return fail("There is no memory for more of the simulation.");
+    while ((more = w.advance(piece)) === 1) {
+      const now = performance.now();
+      if (now - before < 1) piece = Math.min(piece * 2, 2 ** 31);
+      else if (now - before > 4) piece = Math.max(1, piece >>> 1);
+      before = now;
+      if (now > until) break;
+    }
+    if (more === 2) return full();
     screen.paint();
     if (more) ask();
   };
@@ -101,7 +99,7 @@ function run() {
     canvas.width = whole(entry.contentRect.width, exact?.inlineSize);
     canvas.height = whole(entry.contentRect.height, exact?.blockSize);
     w.resize(canvas.width, canvas.height, devicePixelRatio);
-    if (first) w.look(...design.look);
+    if (first) w.home();
     first = false;
     ask();
   }).observe(canvas);
@@ -131,10 +129,15 @@ function run() {
     }
     if (was) down.set(e.pointerId, now);
     w.point(...now);
+    canvas.style.cursor = w.pressable() ? "pointer" : "";
     ask();
   });
   const up = (e) => {
-    if (down.delete(e.pointerId) && e.type === "pointerup" && moved <= 4 * devicePixelRatio) w.press(...at(e));
+    if (down.delete(e.pointerId) && e.type === "pointerup" && moved <= 4 * devicePixelRatio) {
+      const wanted = w.press(...at(e));
+      if (wanted === 1) file.click();
+      if (wanted === 2) return full();
+    }
     if (e.pointerType !== "mouse") w.leave();
     ask();
   };
@@ -144,11 +147,34 @@ function run() {
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     const line = e.deltaMode === 1 ? 20 : 1;
-    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) w.pan(-(e.deltaX || e.deltaY) * line * devicePixelRatio, 0);
-    else w.zoom(at(e)[0], Math.exp(Math.max(-120, Math.min(120, e.deltaY * line)) * 0.003));
+    const turned = e.shiftKey && !e.deltaX ? [e.deltaY, 0] : [e.deltaX, e.deltaY];
+    w.wheel(at(e)[0], turned[0] * line, turned[1] * line);
     ask();
   }, { passive: false });
+  // A file, by the browser's own way to choose one, or dropped on the page.
+  const file = document.getElementById("file");
+  const read = async (f) => {
+    if (!f) return;
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    try {
+      open(w, bytes);
+    } catch (e) {
+      console.error(e);
+      return full();
+    }
+    document.title = `${f.name} – Gatewise`;
+    canvas.focus();
+    ask();
+  };
+  file.addEventListener("change", () => (read(file.files[0]), (file.value = "")));
+  addEventListener("dragover", (e) => e.preventDefault());
+  addEventListener("drop", (e) => (e.preventDefault(), read(e.dataTransfer.files[0])));
+
+  canvas.focus();
   canvas.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const code = { Backspace: 8, Escape: 27 }[e.key] ?? (e.key.length === 1 ? e.key.charCodeAt(0) : 0);
+    if (code && w.typed(code)) return e.preventDefault(), ask();
     const step = 80 * devicePixelRatio;
     const keys = {
       ArrowLeft: () => w.pan(step, 0),
@@ -158,9 +184,10 @@ function run() {
       "+": () => w.zoom(canvas.width / 2, 0.7),
       "=": () => w.zoom(canvas.width / 2, 0.7),
       "-": () => w.zoom(canvas.width / 2, 1 / 0.7),
-      Home: () => w.look(...design.look),
+      Home: () => w.home(),
+      o: () => file.click(),
     };
-    if (!keys[e.key] || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!keys[e.key]) return;
     e.preventDefault();
     keys[e.key]();
     ask();

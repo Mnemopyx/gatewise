@@ -64,6 +64,13 @@ pub fn build(b: *std.Build) void {
     check.addPassthruArgs();
     b.step("ghdl-check", "Random circuits, and chips, in GHDL and here: [of each] [first seed]").dependOn(&check.step);
 
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .filters = filters, .root_module = b.createModule(.{
+        .root_source_file = b.path("examples/test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "gatewise", .module = native.gatewise }},
+    }) })).step);
+
     // The small computer: it works, as the tests see to, and is timed.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .filters = filters, .root_module = b.createModule(.{
         .root_source_file = b.path("bench/computer_run.zig"),

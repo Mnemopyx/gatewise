@@ -168,6 +168,41 @@ test "a net that is not driven" {
     try expectEqual(.low, try l.at("O", 40));
 }
 
+test "inputs that the netlist drives" {
+    var l: Loaded = try .init(gpa,
+        \\quantum 1ns
+        \\G1 buffer delay=5ns
+        \\net A in G1.A
+        \\net Y out G1.Y
+        \\drive A 0 1@20ns z@30ns 0@3s
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    try expectEqual(.low, try l.at("A", 0));
+    try expectEqual(.low, try l.at("A", 19));
+    try expectEqual(.high, try l.at("A", 20));
+    try expectEqual(.low, try l.at("Y", 24));
+    try expectEqual(.high, try l.at("Y", 25));
+    try expectEqual(.none, try l.at("A", 30));
+    // More quanta than a delay may have.
+    try expectEqual(.none, try l.at("A", 2_999_999_999));
+    try expectEqual(.low, try l.at("A", 3_000_000_000));
+
+    var wrong: Loaded = try .init(gpa,
+        \\net A in
+        \\drive A 0@2ps 1@2ps 1@0.1ps 1@1e9s
+        \\show A B
+    );
+    defer wrong.deinit();
+    try wrong.expectProblems(
+        \\2:17: 2ps is not a quantum or more after what is before it
+        \\2:23: 0.1ps is not a quantum or more after what is before it
+        \\2:31: 1e9s is too many quanta
+        \\3:8: there is no net B, and no word of nets B0, B1 and so on
+        \\
+    );
+}
+
 test "a flip-flop that divides its clock by two" {
     var l: Loaded = try .init(gpa,
         \\quantum 1ns
@@ -257,7 +292,7 @@ test "problems" {
 }
 
 test "damaged netlists are made and run without harm" {
-    const sound = "R2 1k\nL1 latch start=1\nnet Z pull=up L1.Q R2.2\nnet M G1.B L1.D L1.G\n" ++ bus;
+    const sound = "show BUS E\ndrive E1 0 1@9ns x@20ns z@3us\nR2 1k\nL1 latch start=1\nnet Z pull=up L1.Q R2.2\nnet M G1.B L1.D L1.G\n" ++ bus;
     var prng: std.Random.DefaultPrng = .init(1);
     const r = prng.random();
     for (0..3000) |_| {

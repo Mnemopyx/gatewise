@@ -1,0 +1,21 @@
+# A latch of two gates, set and reset from outside, and a ring of three
+# inverters that needs nothing from outside to run.
+design latch_and_ring
+
+G1 nor2 delay=10ns
+G2 nor2 rise=9ns fall=7ns
+net R in  G1.A
+net S in  G2.A
+net Q out G1.Y G2.B
+net QN    G2.Y G1.B
+drive R 0 1@150ns 0@180ns
+drive S 0 1@50ns 0@80ns
+
+N1 inverter delay=8ns start=1
+N2 inverter delay=8ns start=0
+N3 inverter delay=8ns start=1
+net RING0 N1.Y N2.A
+net RING1 N2.Y N3.A
+net RING2 N3.Y N1.A
+
+show R S Q QN RING0 RING1 RING2 RING

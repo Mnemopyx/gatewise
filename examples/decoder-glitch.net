@@ -1,0 +1,30 @@
+# A counter into a decoder, whose output clocks a register. The line A is 2 ns
+# later than B and C, so from 3 to 4 the decoder sees 5 for a moment, and the
+# register takes what it should not. To see it, zoom in where the counter
+# goes from 3 to 4.
+design decoder_glitch
+supply VCC 5V
+supply GND 0V
+
+CK1 inverter delay=50ns start=0
+U1 74HC161
+U2 74HC138
+U3 74HC574
+G1 buffer delay=2ns
+
+net CLR in U1.CLR
+net CLK    CK1.A CK1.Y U1.CLK
+net QA     U1.QA G1.A
+net A      G1.Y U2.A
+net B      U1.QB U2.B
+net C      U1.QC U2.C
+net SEL    U2.Y5 U3.CLK
+net D   in U3.1D
+net Q  out U3.1Q
+net VCC    U1.VCC U1.LOAD U1.ENP U1.ENT U2.VCC U2.G1 U3.VCC
+net GND    U1.GND U1.A U1.B U1.C U1.D U2.GND U2.G2A U2.G2B U3.GND U3.OE
+           U3.2D U3.3D U3.4D U3.5D U3.6D U3.7D U3.8D
+
+drive CLR 0 1@30ns
+drive D 1
+show CLR CLK A B C SEL D Q

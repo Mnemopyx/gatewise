@@ -8,6 +8,8 @@ const sim = @import("sim");
 const parts = @import("parts");
 const Allocator = std.mem.Allocator;
 const Level = sim.Level;
+const Signal = @import("signals.zig").Signal;
+const Signals = @import("signals.zig").Signals;
 
 pub const Design = struct {
     arena: std.heap.ArenaAllocator,
@@ -44,8 +46,11 @@ pub const Design = struct {
         try m.resistors();
         const nets = try m.wires();
         try m.loose();
+        try m.shown();
         netlist.Problem.sort(m.problems.items);
-        const s = m.b.build() catch |e| return only(e);
+        var s = m.b.build() catch |e| return only(e);
+        errdefer s.deinit();
+        for (m.driven.items) |x| try s.set(x.output, x.level, x.when);
         return .{
             .netlist = n,
             .sim = s,
@@ -64,6 +69,18 @@ pub const Design = struct {
     pub fn find(d: *const Design, name: []const u8) ?u32 {
         for (d.netlist.nets, 0..) |x, i| if (std.mem.eql(u8, x.name, name)) return @intCast(i);
         return null;
+    }
+
+    /// All there is to look at, in the order of the text: nets, those whose
+    /// names differ only in the number at the end as the bits of a word.
+    pub fn signals(d: *const Design, a: Allocator) Error![]const Signal {
+        return (try Signals.init(a, d.netlist.nets)).all(a);
+    }
+
+    /// What to show first: what the netlist says, or else its ports, or else
+    /// the first few of all.
+    pub fn shown(d: *const Design, a: Allocator) Error![]const Signal {
+        return (try Signals.init(a, d.netlist.nets)).first(a, d.netlist.show);
     }
 
     pub fn levelOf(d: *const Design, net: u32) Level {
@@ -113,6 +130,8 @@ const Maker = struct {
     drafts: []Draft = &.{},
     owners: std.ArrayList(Design.Owner) = .empty,
     problems: std.ArrayList(netlist.Problem) = .empty,
+    /// What the netlist has the world outside do.
+    driven: std.ArrayList(struct { output: sim.Output, level: Level, when: u64 }) = .empty,
 
     const Made = struct {
         type: ?*const parts.Type = null,
@@ -298,7 +317,7 @@ const Maker = struct {
                 const node = m.b.add(sim.kinds.port, .same(1)) catch |e| return only(e);
                 try m.owners.append(m.a, .{ .net = @intCast(i) });
                 port = node.out(0);
-                if (held) m.b.start(port.?, supplyLevel(net));
+                if (held) m.b.start(port.?, supplyLevel(net)) else try m.drive(port.?, net.drive);
                 try d.drivers.append(m.a, port.?);
             }
             switch (net.pull) {
@@ -322,6 +341,36 @@ const Maker = struct {
             for (d.inputs.items) |to| m.b.connect(out.output, to, 0) catch |e| return only(e);
         }
         return nets;
+    }
+
+    fn drive(m: *Maker, port: sim.Output, steps: []const netlist.Net.Step) Allocator.Error!void {
+        const quantum = m.n.quantum.si() catch return;
+        var before: f64 = 0;
+        for (steps) |step| {
+            const level: Level = switch (step.level) {
+                inline else => |l| @field(Level, @tagName(l)),
+            };
+            const at = step.at orelse {
+                m.b.start(port, level);
+                continue;
+            };
+            const when = @round((at.value.si() catch continue) / quantum);
+            if (when <= before) {
+                try m.problem(at.word, "{s} is not a quantum or more after what is before it", .{at.word});
+            } else if (when > 1 << 53) {
+                try m.problem(at.word, "{s} is too many quanta", .{at.word});
+            } else {
+                before = when;
+                try m.driven.append(m.a, .{ .output = port, .level = level, .when = @intFromFloat(when) });
+            }
+        }
+    }
+
+    fn shown(m: *Maker) Allocator.Error!void {
+        if (m.n.show.len == 0) return;
+        const all: Signals = try .init(m.a, m.n.nets);
+        for (m.n.show) |name| if (try all.find(m.a, name) == null)
+            try m.problem(name, "there is no net {s}, and no word of nets {s}0, {s}1 and so on", .{ name, name, name });
     }
 
     /// Inputs, and the pins a chip is powered by, on no net at all.

@@ -6,7 +6,7 @@ It runs in a browser, as Wasm; a native program comes second.
 
 It is not a teaching tool, and not for FPGAs or ASICs.
 
-**Status:** early. It reads netlists ([docs/netlist.md](docs/netlist.md)) and simulates those of logical gates, latches, flip-flops and tri-state buffers, and of three chips: 74HC138, 74HC161 and 74HC574. A first view shows waveforms of a small computer. More chips, their electrical side and drawing a design are still to come. The design, with what is decided and what is open, is in [docs/design.md](docs/design.md).
+**Status:** early. It reads netlists ([docs/netlist.md](docs/netlist.md)) and simulates those of logical gates, latches, flip-flops and tri-state buffers, and of three chips: 74HC138, 74HC161 and 74HC574. A first view opens a netlist and shows the waveforms of the nets one chooses. More chips, their electrical side and drawing a design are still to come. The design, with what is decided and what is open, is in [docs/design.md](docs/design.md).
 
 ## Building
 
@@ -16,6 +16,8 @@ Zig 0.17.0.
 zig build test                 # the tests, and that it builds for the browser
 zig build -Doptimize=small     # zig-out/gatewise.html: the waveforms, in one page to open
 ```
+
+The page begins with a small computer. *Open*, or a file dropped on it, shows a netlist of your own, such as those in [examples](examples); *Nets* chooses what is shown, and has the mistakes in the netlist, if any.
 
 The page draws with WebGPU, or with WebGL2 where the browser has no WebGPU. `gatewise.html#webgl2` and `gatewise.html#webgpu` ask for one of them.
 

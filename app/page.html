@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gatewise</title>
-<meta name="claude:search" content="Waveform viewer of a digital logic simulator, like a logic analyser. It simulates a small 8-bit computer made of 74HC chips and gates in the browser, and shows its clock, program counter, bus, registers and output over time. Scroll or pinch to zoom, drag to move, click to measure times.">
+<meta name="claude:search" content="Waveform viewer of a digital logic simulator, like a logic analyser. It opens a netlist of gates and 74HC chips, simulates it in the browser and shows the nets one chooses over time. It begins with a small 8-bit computer. Scroll or pinch to zoom, drag to move, click to measure times.">
 <style>
   :root { color-scheme: light dark; }
   :root[data-theme=light] { color-scheme: light; }
@@ -17,7 +17,8 @@
 </style>
 </head>
 <body>
-<canvas id="canvas" tabindex="0" role="application" aria-label="Waveforms of a small computer. Arrow keys move, plus and minus zoom."></canvas>
+<canvas id="canvas" tabindex="0" role="application" aria-label="Waveforms of a netlist. Arrow keys move, plus and minus zoom, O opens a file, N chooses nets."></canvas>
+<input id="file" type="file" hidden>
 <div id="failed" hidden><p></p></div>
 <script type="application/json" id="design">@design@</script>
 <script type="text/plain" id="wasm">@wasm@</script>

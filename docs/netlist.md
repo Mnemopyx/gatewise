@@ -1,6 +1,6 @@
 # The netlist format
 
-UTF-8 text, a statement a line. Words are separated by spaces or tabs. A word that begins with `#` starts a comment, to the end of the line. An indented line goes on with the one above. Statements may come in any order.
+UTF-8 text, a statement a line. Words are separated by spaces or tabs. A word that begins with `#` starts a comment, to the end of the line. An indented line goes on with the one above. Statements may come in any order. There are examples in [examples](../examples).
 
 ```
 design decoder_glitch
@@ -36,12 +36,23 @@ net GND    U1.8 U1.A U1.B U1.C U1.D U2.8 U2.G2A U2.G2B U3.10 U3.OE
 | `supply <net> <voltage>` | That net is held at the voltage. |
 | `<part> <type or value> [properties]` | There is such a part. |
 | `net <name> [in\|out] <pins and properties>` | These pins are joined. |
+| `drive <net> <level> <level>@<time> …` | What the world outside drives an `in` to. |
+| `show <nets>` | What to look at first. |
 
 **Parts.** A part's name has a number in it (`U1`). `R` and a number is a resistor and `C` and a number a capacitor, each followed by its value; all others are followed by their type. Whether there is such a type, and such a pin, is for the library of parts to say, not the reader.
 
 A gate may have properties: `rise=` and `fall=`, how long its output takes to go high and low; `delay=`, both at once; and `start=0` or `start=1`, the level its output has shown for long when time begins, which is unknown without it.
 
 **Nets.** A net has one `net` line, so that two nets given the same name by mistake are not joined. A pin is a part and the pin's name or number, `U1.CP` or `U1.2`, and is on one net only. The reader does not know that those two may be the same pin; the simulation does, and tells it. `in` is driven from outside the design, `out` is read there. `trace=` is the length of the wire, `c=` the capacitance it adds; logical nets use neither. `pull=up` or `pull=down` is its level where nothing drives it, as a resistor to a supply gives it too.
+
+**Driven from outside.** `drive CLR 0 1@200ns` holds `CLR` low from before time begins, and high from 200 ns on. The levels are `0`, `1`, `x` for unknown and `z` for let go; only the first may be without a time, and times go up. An `in` without a `drive` is unknown. A clock that never ends is a gate, not a `drive`: an inverter that feeds itself, here of 1 MHz.
+
+```
+CK1 inverter delay=500ns start=0
+net CLK CK1.A CK1.Y
+```
+
+**What to look at.** `show CLK BUS Q` names nets or words, in their order. Nets whose names differ only in the number at the end are a word, so `BUS` is `BUS0`, `BUS1` and so on, the lowest bit first; it may begin at 1 and have 64 bits. Without a `show`, it is what is `in` or `out`, or else the first nets there are.
 
 **Values** are a number and a unit with no space between: `1ps`, `2.5ns`, `40mm`, `5V`. For resistors and capacitors the unit may be left out and its prefix kept: `4.7k`, `100n`. `u` is taken for `µ`.
 

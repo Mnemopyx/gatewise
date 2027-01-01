@@ -20,6 +20,9 @@ pub const Netlist = struct {
     delay: ?Written = null,
     parts: []const Part = &.{},
     nets: []const Net = &.{},
+    /// The names of what to show first, nets or words. Whether there are
+    /// such is not known here.
+    show: []const []const u8 = &.{},
     /// In the order of the text. With any, the rest may be incomplete.
     problems: []const Problem = &.{},
 
@@ -77,8 +80,13 @@ pub const Net = struct {
     capacitance: ?Quantity = null,
     /// Its level where nothing drives it, without a resistor for it.
     pull: Pull = .none,
+    /// What the world outside drives it to, in the order of the text.
+    drive: []const Step = &.{},
     pins: []const Pin = &.{},
 
+    /// A level, and from when on; without a time it was so for long when
+    /// time begins. `none` lets go of the net.
+    pub const Step = struct { level: enum { low, high, unknown, none }, at: ?Written };
     pub const Port = enum { none, in, out };
     pub const Pull = enum { none, up, down };
 };

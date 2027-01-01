@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Rows of waveforms over time: where it looks, and how that is drawn. All
-//! places are in pixels of the screen.
+//! places are in pixels of the screen. The corner above the names is left
+//! for who uses it.
 
 const std = @import("std");
 const draw = @import("draw");
@@ -38,19 +39,19 @@ pub const View = struct {
     /// In pixels of the layout.
     const names = 92;
     const values = 64;
-    const axis = 46;
+    pub const axis = 46;
     const row_height = 34;
     const lane = 20;
     const size = 13;
     /// Changes closer than this are shown as one.
     const least = 2;
 
-    fn px(v: *const View, x: f32) f32 {
+    pub fn px(v: *const View, x: f32) f32 {
         return @round(x * v.scale);
     }
 
     /// Where the waves begin.
-    fn left(v: *const View) f32 {
+    pub fn left(v: *const View) f32 {
         return v.px(names + values);
     }
 
@@ -280,11 +281,11 @@ pub const View = struct {
         const fine = @max(1, v.per_pixel) * v.seconds;
         var buf: [48]u8 = undefined;
         const when = v.read() orelse {
-            _ = l.text(v.px(12), baseline, v.px(12), p.faint, if (v.touch) "Pinch to zoom, drag to move, tap to measure" else "Scroll to zoom, drag to move, click to measure");
+            _ = l.text(v.left() + v.px(12), baseline, v.px(12), p.faint, if (v.touch) "Pinch, drag, tap to measure" else "Scroll to zoom, drag to move, click to measure");
             return;
         };
         const now = @as(f64, @floatFromInt(when)) * v.seconds;
-        var x = v.px(12) + l.text(v.px(12), baseline, v.px(12), p.text, time.text(&buf, now, now, fine)) + v.px(18);
+        var x = v.left() + v.px(12) + l.text(v.left() + v.px(12), baseline, v.px(12), p.text, time.text(&buf, now, now, fine)) + v.px(18);
         const m = v.marker orelse return;
         const apart = now - @as(f64, @floatFromInt(m)) * v.seconds;
         if (apart == 0) return;

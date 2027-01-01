@@ -91,7 +91,9 @@ async function picture(browser, hash, { options, steps }, after) {
   p.on("console", (m) => m.type() === "error" && wrong.push(m.text()));
   await p.addInitScript(prepare);
   await p.goto(page + hash);
-  await p.waitForTimeout(1000);
+  // The canvas has the keys once the page listens, which takes its time.
+  await p.waitForFunction(() => document.activeElement?.id === "canvas" || !document.getElementById("failed").hidden, null, { polling: 50 });
+  await p.waitForTimeout(500);
   await steps?.(p);
   await p.waitForTimeout(1500);
   await after?.(p);

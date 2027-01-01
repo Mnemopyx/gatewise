@@ -112,7 +112,7 @@ test "problems say where, and do not hide each other" {
         \\net A U2.3
         \\net U2.5 U2.6
     ,
-        \\1:1: quantun is neither design, quantum, delay, supply or net, nor a part, whose name has a number in it (U1)
+        \\1:1: quantun is neither design, quantum, delay, supply, net, drive or show, nor a part, whose name has a number in it (U1)
         \\2:9: 1V measures something else; expected a time, as 1ps
         \\3:11: expected: supply <net> <voltage>
         \\4:11: DIP is one thing too many: expected <part> <type or value>
@@ -155,13 +155,57 @@ test "delays, levels at first and pulls" {
         \\net A G1.Y pull=none
         \\net B pull=up pull=up
     ,
-        \\1:7: a delay must be more than nothing
+        \\1:7: a time here must be more than nothing
         \\2:19: rise=2ns says what was said already
         \\2:34: an output starts at 0 or 1
         \\2:36: a part has delay=, rise=, fall= and start=, not colour=
         \\3:7: delay=2ns is one thing too many: expected <part> <type or value>
         \\4:17: a net is pulled up or down
         \\5:15: pull= is given twice
+        \\
+    );
+}
+
+test "what drives an input, and what to show" {
+    var n = try root.read(gpa,
+        \\show CLK D
+        \\drive CLK 0 1@5ns
+        \\          x@1us z@2us
+        \\net CLK in
+        \\net D in
+        \\drive D 1@3ns
+        \\show Q
+    );
+    defer n.deinit();
+    try expectEqual(0, n.problems.len);
+    try expectEqual(3, n.show.len);
+    try expectEqualStrings("Q", n.show[2]);
+    const clk = netNamed(&n, "CLK").drive;
+    try expectEqual(4, clk.len);
+    try expectEqual(null, clk[0].at);
+    for (clk, [_]@TypeOf(clk[0].level){ .low, .high, .unknown, .none }) |s, level| try expectEqual(level, s.level);
+    try expectEqualStrings("2us", clk[3].at.?.word);
+    try expectEqualStrings("3ns", netNamed(&n, "D").drive[0].at.?.word);
+
+    try expectProblems(
+        \\net A in
+        \\net B out
+        \\drive A 0 1 2@5ns 1@0ns 1@5V
+        \\drive A 0
+        \\drive B 0
+        \\drive C 0
+        \\drive A
+        \\show
+    ,
+        \\3:11: only the first level may be without a time, as 1@200ns
+        \\3:13: 2@5ns is not a level (0, 1, x or z), nor one and its time, as 1@200ns
+        \\3:21: a time here must be more than nothing
+        \\3:27: 5V measures something else; expected a time, as 9ns
+        \\4:7: A is driven on another line already; a drive goes on in an indented line
+        \\5:7: B is not an in: only those are driven from outside
+        \\6:7: there is no net C
+        \\7:8: expected: drive <net> <levels>, as 0 1@200ns
+        \\8:5: expected: show <nets>
         \\
     );
 }
@@ -179,7 +223,7 @@ test "more problems" {
 test "damaged text is read without harm" {
     var prng: std.Random.DefaultPrng = .init(1);
     const random = prng.random();
-    const bits = [_][]const u8{ " ", "\n", "\n ", ".", "=", "#", "net", "in", "U1", "-", "1e9", "ps^9", "Ω", "\r", "c=" };
+    const bits = [_][]const u8{ " ", "\n", "\n ", ".", "=", "#", "net", "in", "U1", "-", "1e9", "ps^9", "drive A0 ", "show", "1@2ns", "@", "Ω", "\r", "c=" };
     for (0..5000) |_| {
         var text: std.ArrayList(u8) = .empty;
         defer text.deinit(gpa);

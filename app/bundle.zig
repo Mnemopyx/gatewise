@@ -17,14 +17,8 @@ pub fn main(init: std.process.Init) !void {
 
     var netlist: std.Io.Writer.Allocating = .init(a);
     try computer.write(&netlist.writer, .chips, 1);
-    const design = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{
-        .netlist = netlist.written(),
-        // Of a net: what level, and when.
-        .inputs = .{ .{ "CLR", 0, 1 }, .{ "CLR", 1, computer.clear_time } },
-        .shown = computer.shown,
-        // From quantum to quantum, at first.
-        .look = .{ 0, 8_000_000 },
-    }, .{})});
+    try netlist.writer.print("drive CLR 0 1@{d}ps\nshow {s}\n", .{ computer.clear_time, computer.shown });
+    const design = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(netlist.written(), .{})});
     const base64 = std.base64.standard.Encoder;
     const text = try a.alloc(u8, base64.calcSize(wasm.len));
     _ = base64.encode(text, wasm);

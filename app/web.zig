@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const gatewise = @import("gatewise");
+const shown = @import("shown.zig");
 const gpa = std.heap.wasm_allocator;
 
 /// A byte more than the text, as no bytes at all have no address.
@@ -27,18 +28,9 @@ export fn room(len: usize) ?[*]u8 {
     return held.ptr;
 }
 
-/// Where the page writes a short text it passes on.
-var short: [4096]u8 = undefined;
-export fn shortRoom() [*]u8 {
-    return &short;
-}
-export fn shortRoomLen() usize {
-    return short.len;
-}
-
 /// Reads the text in the room as a netlist: how many problems it has, or -1
 /// without memory for it.
-export fn read() i32 {
+pub export fn read() i32 {
     letGo();
     netlist = gatewise.netlist.read(gpa, held[0..held.len -| 1]) catch return -1;
     told.clearRetainingCapacity();
@@ -47,6 +39,7 @@ export fn read() i32 {
 }
 
 fn letGo() void {
+    shown.forget();
     if (design) |*d| d.deinit();
     design = null;
     if (netlist) |*n| n.deinit();
@@ -55,7 +48,7 @@ fn letGo() void {
 
 /// Makes what was read ready to run: how many problems that has, besides
 /// those of `read`, or -1 without memory, or if nothing was read.
-export fn simulate() i32 {
+pub export fn simulate() i32 {
     if (design) |*d| d.deinit();
     design = null;
     if (netlist == null) return -1;

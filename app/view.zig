@@ -1,29 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The waveforms for a page: what JavaScript may call, besides web.zig. It
-//! tells of the pointer, runs the simulation a little between frames, and
-//! gives the GPU the two lists that `frame` leaves.
+//! The app for a page: what JavaScript may call, besides web.zig. It tells
+//! of the pointer and the keys, runs the simulation a little between frames,
+//! and gives the GPU the two lists that `frame` leaves.
 
 const std = @import("std");
 const gatewise = @import("gatewise");
-const web = @import("web.zig");
-const wave = gatewise.wave;
+const shown = @import("shown.zig");
 const draw = gatewise.draw;
 const gpa = std.heap.wasm_allocator;
-
-/// Nothing is simulated past this, as all of it is kept: 20 ms at 1 ps.
-const limit = 20_000_000_000;
-/// How much is simulated at once, in quanta; a page cannot be drawn
-/// meanwhile.
-const piece = 1_000_000;
+const view = &shown.view;
+const panel = &shown.panel;
 
 var face: gatewise.font.Face = undefined;
 var glyphs: draw.Glyphs = undefined;
 var list: draw.List = undefined;
 var shader: []const u8 = "";
-
-var recorder: wave.Recorder = .{ .gpa = gpa };
-var rows: std.ArrayList(wave.Row) = .empty;
-var view: wave.View = .{ .recorder = &recorder, .seconds = 1e-12, .limit = limit };
+var pointer: ?[2]f32 = null;
 
 /// Once, before all else here; false without memory.
 export fn start() bool {
@@ -44,46 +36,17 @@ export fn shaderText() [*]const u8 {
     return shader.ptr;
 }
 
-/// Adds a row for each of `names` in the design that `simulate` made, before
-/// it runs: a net, or all those of that name and a number as a word. A name
-/// that is neither is left out. Names are separated by spaces.
-export fn show(names: [*]const u8, len: usize) bool {
-    showAll(names[0..len]) catch return false;
+/// Shows the netlist in the room, whatever is wrong with it; false without
+/// memory for it.
+export fn open() bool {
+    shown.open() catch return false;
     return true;
 }
 
-fn showAll(names: []const u8) !void {
-    const d = &web.design.?;
-    view.seconds = d.netlist.quantum.si() catch 1e-12;
-    var words = std.mem.tokenizeScalar(u8, names, ' ');
-    while (words.next()) |word| {
-        // The netlist's own copy of the name, as it outlives this call.
-        var bits: std.ArrayList(u32) = .empty;
-        errdefer bits.deinit(gpa);
-        var name: []const u8 = "";
-        if (d.find(word)) |net| {
-            name = d.netlist.nets[net].name;
-            try bits.append(gpa, try recorder.add(&d.sim, d.nets[net].output));
-        } else while (bits.items.len < 64) {
-            var buf: [256]u8 = undefined;
-            const bit = std.fmt.bufPrint(&buf, "{s}{d}", .{ word, bits.items.len }) catch break;
-            const net = d.find(bit) orelse break;
-            name = d.netlist.nets[net].name[0..word.len];
-            try bits.append(gpa, try recorder.add(&d.sim, d.nets[net].output));
-        }
-        if (bits.items.len == 0) continue;
-        try rows.append(gpa, .{ .name = name, .bits = try bits.toOwnedSlice(gpa) });
-    }
-    view.rows = rows.items;
-}
-
-/// Simulates a little more, if the view asks for it: 0 if it does not, 1 if
-/// it did, 2 without memory.
-export fn advance() u32 {
-    const wanted = view.end();
-    if (recorder.until >= wanted) return 0;
-    recorder.run(&web.design.?.sim, @min(wanted, recorder.until + piece)) catch return 2;
-    return 1;
+/// Simulates so many quanta more, if the view asks for it: 0 if it does
+/// not, 1 if it did, 2 without memory.
+export fn advance(quanta: u32) u32 {
+    return @intFromBool(shown.advance(quanta) catch return 2);
 }
 
 /// Pixels of the screen, and how many make one of the layout.
@@ -96,30 +59,95 @@ export fn theme(dark: bool) void {
 export fn touch(by_finger: bool) void {
     view.touch = by_finger;
 }
-export fn look(from: f64, to: f64) void {
-    view.show(from, to);
+/// Looks at the beginning again.
+export fn home() void {
+    shown.home();
 }
 export fn zoom(x: f32, factor: f64) void {
-    view.zoom(x, factor);
+    if (!panel.open) view.zoom(x, factor);
 }
 export fn pan(dx: f32, dy: f32) void {
-    view.pan(dx, dy);
+    if (panel.open) panel.scroll(view, -dy) else view.pan(dx, dy);
+}
+/// A mouse's wheel at a place, turned by so much of the layout.
+export fn wheel(x: f32, dx: f32, dy: f32) void {
+    if (panel.open or x < view.left()) {
+        pan(0, -dy * view.scale);
+    } else if (@abs(dx) > @abs(dy)) {
+        pan(-dx * view.scale, 0);
+    } else view.zoom(x, @exp(@as(f64, std.math.clamp(dy, -120, 120)) * 0.003));
 }
 export fn point(x: f32, y: f32) void {
-    view.pointer = .{ x, y };
+    pointer = .{ x, y };
 }
 export fn leave() void {
-    view.pointer = null;
+    pointer = null;
 }
-export fn press(x: f32, y: f32) void {
-    view.press(x, y);
+
+/// The corner above the names has two buttons.
+const Button = enum { open, nets };
+fn button(x: f32, y: f32) ?Button {
+    if (x >= view.left() or y >= view.px(gatewise.wave.View.axis)) return null;
+    return if (x < view.left() / 2) .open else .nets;
+}
+
+/// Whether there is something to press under the pointer.
+export fn pressable() bool {
+    const at = pointer orelse return false;
+    return button(at[0], at[1]) != null or panel.at(view, at) != null;
+}
+
+/// What the page is to do for it: 0 for nothing, 1 to ask for a file, 2 to
+/// tell that there is no memory.
+export fn press(x: f32, y: f32) u32 {
+    if (button(x, y)) |b| switch (b) {
+        .open => return 1,
+        .nets => panel.open = !panel.open,
+    } else if (panel.at(view, .{ x, y })) |signal| {
+        shown.toggle(signal) catch return 2;
+    } else if (!panel.open) view.press(x, y);
+    return 0;
+}
+
+/// A key that stands for a character, or 8 for backspace and 27 for escape:
+/// whether it meant something here.
+export fn typed(c: u32) bool {
+    if (!panel.open) {
+        if (c != 'n') return false;
+        panel.open = true;
+    } else switch (c) {
+        27 => panel.open = false,
+        8, ' '...'~' => shown.find(@intCast(c)) catch return false,
+        else => return false,
+    }
+    return true;
 }
 
 /// Draws what is in view: how many items there are for the GPU.
 export fn frame() usize {
+    view.pointer = if (panel.open) null else pointer;
     view.paint(&list);
+    panel.paint(&list, view, shown.signals.items, pointer);
+    buttons();
     return list.items.items.len;
 }
+
+fn buttons() void {
+    const p = view.palette;
+    const bottom = view.px(gatewise.wave.View.axis) - view.px(1);
+    const over = if (pointer) |at| button(at[0], at[1]) else null;
+    const half = @round(view.left() / 2);
+    for ([_]Button{ .open, .nets }, [_][]const u8{ "Open", "Nets" }, 0..) |b, name, i| {
+        const left = half * @as(f32, @floatFromInt(i));
+        const size = view.px(13);
+        list.rect(left, 0, left + half, bottom, if (over == b or (b == .nets and panel.open)) p.line else p.side);
+        list.rect(left + half - view.px(1), 0, left + half, bottom, p.line);
+        // Red says that something is wrong with the netlist.
+        const color = if (b == .nets and panel.problems.len > 0) p.unknown else p.text;
+        _ = list.text(@round(left + (half - list.width(size, name)) / 2), view.px(27.5), size, color, name);
+    }
+}
+
 export fn items() [*]const draw.Item {
     return list.items.items.ptr;
 }

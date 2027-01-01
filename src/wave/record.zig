@@ -46,6 +46,8 @@ pub const Recorder = struct {
     by_output: std.AutoHashMapUnmanaged(sim.Output, u32) = .empty,
     /// All is recorded up to and with this quantum.
     until: u64 = 0,
+    /// How many changes it holds.
+    kept: usize = 0,
 
     /// The mark it puts on outputs, of the eight an output has.
     const mark = 1;
@@ -76,8 +78,10 @@ pub const Recorder = struct {
         while (s.next()) |when| {
             if (when > until) break;
             try s.run(when);
-            for (s.changed()) |output| if (r.by_output.get(output)) |i|
+            for (s.changed()) |output| if (r.by_output.get(output)) |i| {
                 try r.traces.items[i].changes.append(r.gpa, .{ .level = @intCast(@backingInt(s.levelOf(output))), .when = @intCast(when) });
+                r.kept += 1;
+            };
             s.forgetChanges();
         }
         try s.run(until);
