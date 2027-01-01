@@ -63,7 +63,7 @@ Proposed: a modifier acts only when a signal is sent.
 | For each event | noise, clock jitter |
 | Pulses | a gate swallowing a pulse too short for it |
 
-Factors multiply, then offsets add, then the sum is rounded once, to no less than one quantum. What is random comes from a seed, the signal and the event's number, so a run can be repeated. With every modifier at zero the run is exactly the ideal one.
+Factors multiply, then offsets add, then the sum is rounded once, to no less than one quantum. What is random comes from a seed, the signal and the quantum it is sent in, so a run can be repeated, and is the same whether or not what went before was computed. With every modifier at zero the run is exactly the ideal one.
 
 ### Latches and rings
 
@@ -106,6 +106,20 @@ An agent may choose and simulate mappings over MCP. Whether one matches is for G
 - While an input holds a gate, as a low one does a NAND, no other input wakes it.
 - To or from an unknown level there may have been an edge: the program is told that it is not sure.
 
+## Computing on demand
+
+**Decided (2027-01-01).** Besides events going forward, values are computed on demand. What leads only to an output that is latched or not driven need not be computed at all; a change in that output's state may call for it. Not built yet.
+
+Proposed:
+
+- **Wanted.** An output is wanted if it is marked (in view, watched) or if an input wants it. A closed latch does not want its data, a disabled tri-state output not its, a flip-flop wants its data only at the edge. This goes backward through gates, and stops at what has state: a flip-flop must take every edge, wanted or not, and so calls for its data at each.
+- **Unwanted logic sleeps.** A change that reaches it marks it, and all after it, as out of date, once. Nothing is queued or run.
+- **Called for, it catches up.** If all that leads to it has been still for longer than its longest path takes, its levels follow from its inputs and no time is involved. Otherwise it is run again over that last stretch, from a short history of the signals it starts from, so that it also has what is still on its way. The result must be exactly that of going forward: this is how it is to be tested.
+- **Loops with no gate that closes them never sleep,** as no stretch of the past is long enough for them.
+- Setup and hold are checked on the same call: when the data last changed comes with its level.
+
+Trial of 2027-01-01, in throwaway code: the clocked circuit below, each flip-flop calling for its data at each edge, with only settled logic. All flip-flops were as in the simulation for 60 cycles. It took 7 µs for each cycle and not 34 with 1,000 nodes, 111 and not 304 with 10,000, 1.1 ms and not 2.8 with 100,000. Every flip-flop there wants its data at every edge; registers that seldom load, and buses where one of many drives, should gain more.
+
 ## Speed
 
 `zig build bench`, one thread, 1 ps, 2027-01-01. The clocked circuit has a flip-flop in each eight nodes, gates up to ten deep, wires with delays, and a 1 MHz clock.
@@ -139,7 +153,7 @@ Proposed:
 - The canvas is one element among the reactive ones. It draws what is in view afresh, but only in a frame where the view or something in it changed.
 - Each output has a mark for every view it is seen in, and one for the reactive elements that watch it. A change of an output with no mark is not queued; any other is, once a frame, and the marks say which views to draw.
 - What is in view is looked up by place when the view moves or the design is edited, not when an output changes. A net is where its wires are, so one that crosses the view counts although its parts are outside.
-- A drawn output is read straight from the simulation, in its newest state. Each also counts its changes, seen or not, so that a pulse shorter than a frame still shows. What comes into view does not show as changed for what it did before.
+- A drawn output is read straight from the simulation, in its newest state. Each also counts its changes, so that a pulse shorter than a frame still shows. The count is only good while the output is marked: unseen, its changes may not have been computed. What comes into view is called for, and does not show as changed for what it did before.
 - Both draw through one list of drawing commands.
 
 ## Open
