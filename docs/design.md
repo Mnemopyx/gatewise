@@ -81,13 +81,27 @@ Proposed. A wire combines what its drivers give, the stronger over the weaker: d
 - A wire released keeps its charge and moves to where its resistors and inputs take it. The times it leaves one level and reaches the other are worked out on release, for each kind of input.
 - An LS input gives current that whoever drives it low must take. Load, levels and where an undriven wire rests are worked out when the simulation is built, not while it runs.
 
+### Logical gates and behavioural ones
+
+**Decided (2027-01-01).** In the simplest model gates are logical, not behavioural, as in most simulators of digital logic.
+
+Proposed: each model adds to the one before, and a design may mix them.
+
+| Model | A gate has | A net between |
+|---|---|---|
+| Logical, the default | a function and a delay | low, high or unknown |
+| Behavioural | a logic family too: input and output stages | the eight states |
+| Behavioural, with voltage | the same | a voltage |
+
+A logical gate reads any net and drives any input, and has no family. Its delay is its own, else the design's, else one quantum.
+
 ### Logic families
 
 **Decided (2027-01-01).** Behavioural gates must behave toward other logic families as real ones do.
 
 Proposed:
 
-- **A part is a function in a family.** 74LS138 and 74HC138 share their logic. The family gives the input stage, the output stage and, where nothing better is known, the delays. A loose gate is given a family too, by itself or for the whole design. One without is ideal: it reads and drives any net perfectly, and has to be given its delay.
+- **A part is a function in a family.** 74LS138 and 74HC138 share their logic. The family gives the input stage, the output stage and, where nothing better is known, the delays. A loose gate given a family is behavioural; without one it is logical.
 - **The family stays at the pins.** A component compiled whole keeps its input and output stages; only what is between them becomes equations.
 - **Pairs are judged when a simulation is built.** A net's state does not tell an LS high from an HC one, but what may drive a net is known. For each output and input on it, its levels are held against what the input needs, and the currents of all inputs against what the output can take.
 
