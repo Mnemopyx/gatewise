@@ -215,7 +215,7 @@ Three chips are modelled by hand in this way (`src/parts`), to learn what a comp
 
 - An output needs a delay for each cause, and not only one of its own: in the 161 CLR reaches Q in 21 ns and CLK in 25.
 - A pin may go to two nodes, and two nodes may share a path: ENT of the 161 goes to the counter and to the gate before RCO.
-- **With one typical delay for all outputs of a part, they change in the same quantum,** so a decoder behind a counter shows no glitch, although a real one may. Data sheets do not say how far apart they are. Marking what may have changed in between as unstable is not built; a late line has to be put into the netlist by hand.
+- **With one typical delay for all outputs of a part, they change in the same quantum,** so a decoder behind a counter shows no glitch, although a real one may. Data sheets do not say how far apart they are. **Decided (2027-01-01):** glitches are the nature of such circuits, and nothing is done about this yet: no mark for what may be unstable, and no spread between outputs. A late line can be put into the netlist.
 - 574: what is clocked in less than 2 ns before OE goes low is shown from the start, as CLK takes 28 ns to Q and OE 26.
 - Setup, hold and the width of pulses are not checked yet.
 
