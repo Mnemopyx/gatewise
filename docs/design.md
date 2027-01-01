@@ -97,6 +97,17 @@ A logical gate has no family. Its 0 and 1 are low and high to behavioural receiv
 
 Several logical outputs may share a net: it is 0 or 1 if all that drive it agree, and nc if none does. **Unknown** is not something a gate drives, but what the simulation says where it cannot tell 0 from 1: before a level was ever set, where outputs disagree, which is reported with their names, at an input whose net is nc, and at whatever follows from these.
 
+### Pull-ups and pull-downs
+
+**Decided (2027-01-01).** There are logical ones and behavioural ones.
+
+Proposed:
+
+- **Logical:** a net that nothing drives is 1 with a pull-up and 0 with a pull-down, and not nc. Anything that drives wins. It takes over in the quantum the last output lets go, or after a delay of its own if it has one. Outputs that only ever drive 0 or nothing, with a pull-up, make a wired AND.
+- **Behavioural:** a resistor with a value. It is weak and not absent: against the net's capacitance it takes time, by the net's RC, and it adds to what an output that drives low must sink. With voltages on the net nothing is added to this.
+- **One netlist for both.** A resistor from a net to a supply is a pull toward it: on a logical net only the direction counts, on a behavioural one the value too. `net SDA U1.3 U2.5 pull=up` is a logical one without a part.
+- Up and down on one net have no logical answer, and are reported; behavioural ones divide the voltage. A resistor between two nets that are no supply has no logical meaning, and is reported there.
+
 ### Logic families
 
 **Decided (2027-01-01).** Behavioural gates must behave toward other logic families as real ones do.
