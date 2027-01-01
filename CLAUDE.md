@@ -19,6 +19,7 @@ zig build ghdl-check -- 300           # random circuits and chips against GHDL (
 zig build -Doptimize=small            # zig-out/gatewise.html, the app in one page
 node scripts/same-picture.js          # after that: WebGPU and WebGL2 draw alike (needs Playwright)
 zig build bench                       # how fast the simulation is
+zig build bench-live                  # what it costs to show a simulation at the objects of a large design
 zig build computer                    # a small computer against GHDL: alike, and how fast (apt install ghdl-mcode ghdl-llvm)
 ```
 

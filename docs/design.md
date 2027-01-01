@@ -170,7 +170,7 @@ The format is in [netlist.md](netlist.md); it may still change. It has parts and
 
 **Decided (2027-01-01).** The design is made of GOM objects (gom4z); the simulation is not, and stays flat arrays made from the design. Style attributes and display positions can be attached to gates, nets and components.
 
-Proposed, and nothing of it is built:
+Built in `src/design`: the classes, a document of them changed in transactions, the import of a netlist, styles, and `Live`. Not yet: saving, identity, blocks made by the designer, the units of a chip, a simulation made from the objects and not the netlist, and drawing. `Resistor` and `Capacitor` are components too.
 
 | Class | Extends | Has |
 |---|---|---|
@@ -189,9 +189,14 @@ Proposed, and nothing of it is built:
 - **Looks are attached, and not part of what they are attached to.** `Shown` refers to the element; the element does not know of it, and the reverse index finds all there are. So an element may be drawn on several sheets or on none, a design read from a netlist has no looks until it is drawn, and a change of looks alone never touches the simulation.
 - **A chip may have several places on one sheet,** as the four gates of a 74HC00 are drawn apart. A net has no one place, but lines and labels.
 - **An attribute left out** is looked for in the style it is based on, then the sheet's, then the theme's. Attributes are fields with types (colour, line width, dash, fill, text size, hidden), and not names with values, so that a mistake is found and a property panel knows what to offer.
-- **What a simulation shows**, levels and changes, is drawn over the style and is not in it.
+- **What a simulation shows**, levels and changes, is drawn over the style and is not in it. **Decided (2027-01-01):** changes of its state must be able to be seen at the objects.
 - **Undo is not gom4z's.** A transaction there says when a change is whole and what it changed, and has no way back, as decided there. It is the first candidate for the toolkit below.
 - The netlist is a way in and out. What makes a simulation of a netlist now will make it of the objects.
+
+**`Live`** is what ties a running simulation to what is drawn. Given a sheet and the area in view, it has for each look there the outputs it shows: a net's level, or those of a component's pins. It has the level and how often it changed since it was last drawn, so that a pulse shorter than a frame is not missed.
+
+- It asks and is not told. The simulation counts each output's changes anyway, and to compare the counts in view takes 1 µs for 525 gates and 32 µs for 30,000. So the event loop does nothing for it, and there is no queue to fill. This is in place of the queue written of under "A view of it", and filters by place as that was to: what is out of view is never asked for, and no reason to draw.
+- To move the view over a sheet of 30,000 gates takes 2 to 4 ms (`zig build bench-live`). To make that many into objects takes 0.8 s and to place them 0.4 s, most likely because the reverse index is made again for each reference set; not looked into yet.
 
 A trial with such classes (build, attach, find, save, read back) works in the browser: 93 KB compressed with all of gom4z it uses, and no imports.
 
@@ -271,9 +276,27 @@ Proposed:
 - **Factors** are shared between equations where they want the same inputs at the same moment. With every path kept apart there are fewer such.
 - **Setup and hold at the pins** follow from the same delays: those to a register's data against those to its clock.
 - **Triggered mode** learns from the equation what each output wants, and when: nothing while it is not driven.
-- **Opened to be looked into,** it is changed for its gates between quanta. They take over the registers, and their levels follow from them and the inputs; what was on its way inside is run again as when a path is activated.
 - The equations are trees already, and are made as Castle's IR, not as text. Parts written by hand are GravenScript.
 - The gates are what the model is tested against.
+
+### Transparent and opaque
+
+**Decided (2027-01-01).** A component can be selected and made transparent, and opaque again. Opaque, it is simulated as its compiled function; transparent, as its gates. Changing it compiles the one into the other.
+
+Proposed:
+
+- **The gates are the source,** and the function is always compiled from them. So nothing is decompiled: to make a component transparent is to take the gates it was compiled from.
+- **It is the design's to say,** a field of `Component`, as the simulation is made by it. Which gates are then drawn is a matter of looks: a transparent component shows its block's sheet in place of its box.
+- **Only that component is made again.** The rest of the simulation keeps its levels, its queue and its time.
+- **While a simulation runs, it is changed between quanta:**
+  - *To gates.* The registers and the levels held by feedback go over by name, and the other levels inside follow from them and the inputs.
+  - *To a function.* The same the other way.
+  - *What is on its way inside* has no counterpart on the other side. The change therefore waits for a quantum in which nothing is. Where there is none, as in a ring oscillator, it goes back to a kept state and runs up to now, which has the same result every time.
+- **What does not compile stays transparent,** and says why: a feedback loop without a register or a latch that is known as one.
+- **The two are to agree at the pins,** as the section above has it: exactly with every path, and with pin to pin in all but short pulses. Making a component transparent is then also how its function is checked.
+- **A chip from a data sheet needs gates of its own first.** `src/parts` has only functions, and the delays there are from pin to pin. The logic diagram in the data sheet gives the gates but not their delays, so these have to be divided over the gates such that each way from pin to pin adds up, where that can be done.
+
+### Chips modelled by hand
 
 Three chips are modelled by hand in this way (`src/parts`), to learn what a compiler has to make: 74HC138, 74HC161, 74HC574. From them:
 

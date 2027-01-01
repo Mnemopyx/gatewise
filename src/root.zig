@@ -10,3 +10,4 @@ pub const logic = @import("logic");
 pub const font = @import("font");
 pub const draw = @import("draw");
 pub const wave = @import("wave");
+pub const design = @import("design");

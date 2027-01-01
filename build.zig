@@ -18,10 +18,11 @@ pub fn build(b: *std.Build) void {
     b.modules.put(b.graph.arena, "font", native.font) catch @panic("OOM");
     b.modules.put(b.graph.arena, "draw", native.draw) catch @panic("OOM");
     b.modules.put(b.graph.arena, "wave", native.wave) catch @panic("OOM");
+    b.modules.put(b.graph.arena, "design", native.design) catch @panic("OOM");
     b.modules.put(b.graph.arena, "gatewise", native.gatewise) catch @panic("OOM");
 
     const test_step = b.step("test", "Run the tests, and see that the browser's build works");
-    for ([_]*std.Build.Module{ native.netlist, native.sim, native.parts, native.logic, native.font, native.draw, native.wave }) |m|
+    for ([_]*std.Build.Module{ native.netlist, native.sim, native.parts, native.logic, native.font, native.draw, native.wave, native.design }) |m|
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .filters = filters, .root_module = m })).step);
 
     // The browser comes first: what a page loads is always built.
@@ -98,6 +99,12 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "sim", .module = modules(b, target, fast).sim }},
     }) });
     bench_step.dependOn(&b.addRunArtifact(bench).step);
+    b.step("bench-live", "What it costs to show a simulation at the objects of a large design").dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "live", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/live.zig"),
+        .target = target,
+        .optimize = fast,
+        .imports = &.{.{ .name = "gatewise", .module = modules(b, target, fast).gatewise }},
+    }) })).step);
     const web_bench = b.addExecutable(.{ .name = "bench", .root_module = b.createModule(.{
         .root_source_file = b.path("bench/circuits.zig"),
         .target = browser,
@@ -119,6 +126,7 @@ const Modules = struct {
     font: *std.Build.Module,
     draw: *std.Build.Module,
     wave: *std.Build.Module,
+    design: *std.Build.Module,
     gatewise: *std.Build.Module,
 };
 
@@ -174,6 +182,19 @@ fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
             .{ .name = "font", .module = font },
         },
     });
+    const design = b.createModule(.{
+        .root_source_file = b.path("src/design/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "gom4z", .module = gom.module("gom4z") },
+            .{ .name = "netlist", .module = netlist },
+            .{ .name = "sim", .module = sim },
+            .{ .name = "parts", .module = parts },
+            .{ .name = "logic", .module = logic },
+            .{ .name = "draw", .module = draw },
+        },
+    });
     const gatewise = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -186,9 +207,10 @@ fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
             .{ .name = "font", .module = font },
             .{ .name = "draw", .module = draw },
             .{ .name = "wave", .module = wave },
+            .{ .name = "design", .module = design },
         },
     });
-    return .{ .netlist = netlist, .sim = sim, .parts = parts, .logic = logic, .font = font, .draw = draw, .wave = wave, .gatewise = gatewise };
+    return .{ .netlist = netlist, .sim = sim, .parts = parts, .logic = logic, .font = font, .draw = draw, .wave = wave, .design = design, .gatewise = gatewise };
 }
 
 const harfbuzz_flags = [_][]const u8{
