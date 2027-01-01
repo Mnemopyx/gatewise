@@ -15,7 +15,12 @@ pub const any: root.Type = .{
 };
 
 /// SN74HC161, TI SCLS297D, switching characteristics.
-pub const hc = any.in("74HC161", &.{ .{ .typ = 25, .max = 51 }, .{ .typ = 21, .max = 53 }, .{ .typ = 24, .max = 54 }, .{ .typ = 22, .max = 55 }, .{ .typ = 17, .max = 49 } });
+pub const hc = any.in("74HC161", &.{ .same(25, 51), .same(21, 53), .same(24, 54), .same(22, 55), .same(17, 49) });
+
+/// SN74LS161A, TI SDLS060, with 15 pF. It gives none from CLR to RCO: that
+/// is taken to be as from CLR to Q, as it is from CLK when Q goes low.
+pub const ls = any.in("74LS161", &.{ .of(13, 24, 18, 27), .same(20, 28), .of(20, 35, 18, 35), .same(20, 28), .same(9, 14) })
+    .loading(.{ .low = 0.4, .others = &.{.{ .ids = &.{ 2, 8, 9 }, .low = 0.8 }} });
 
 const pins = [_]root.Pin{
     .{ .id = 1, .names = &.{ "CLR", "MR" }, .number = 1, .role = .in, .tags = .{ .active_low = true } },
@@ -38,18 +43,23 @@ const pins = [_]root.Pin{
 
 /// Two nodes: the counter, and the gate before RCO, which ENT reaches
 /// without the clock. Between them goes whether the count is 15.
-fn build(b: *sim.Builder, delays: []const u32, in: []root.Behind, out: []sim.Output) sim.Builder.Error!void {
+fn build(b: *sim.Builder, delays: []const sim.Delays, in: []root.Behind, out: []sim.Output) sim.Builder.Error!void {
     const clk_q, const clr_q, const clk_rco, const clr_rco, const ent_rco = delays[0..5].*;
-    const counter = try b.add(kind, .same(clk_q));
-    const carry = try b.add(sim.kinds.gate(.@"and", 2), .same(ent_rco));
+    const counter = try b.add(kind, clk_q);
+    const carry = try b.add(sim.kinds.gate(.@"and", 2), ent_rco);
     // What the gate takes is not taken twice.
-    try b.setDelays(counter.out(4), .same(@max(clk_rco -| ent_rco, 1)));
-    b.setState(counter, &.{ clr_q, @max(clr_rco -| ent_rco, 1) });
+    try b.setDelays(counter.out(4), less(clk_rco, ent_rco));
+    const clr_full = less(clr_rco, ent_rco);
+    b.setState(counter, &.{ clr_q.rise, clr_q.fall, clr_full.rise, clr_full.fall });
     try b.connect(counter.out(4), carry.in(0), 0);
     for (in, 0..) |*x, i| x.* = .{ counter.in(@intCast(i)), null };
     in[ent][1] = carry.in(1);
     for (0..4) |i| out[i] = counter.out(@intCast(3 - i));
     out[4] = carry.out(0);
+}
+
+fn less(a: sim.Delays, b: sim.Delays) sim.Delays {
+    return .{ .rise = @max(a.rise -| b.rise, 1), .fall = @max(a.fall -| b.fall, 1) };
 }
 
 const clr = 0;
@@ -64,7 +74,7 @@ const ent = 8;
 const kind: sim.Kind = .{
     .inputs = 9,
     .outputs = 5,
-    .state = 2,
+    .state = 4,
     .wake = .{ .rise = 1 << clk, .fall = 1 << clr },
     .program = run,
 };
@@ -77,10 +87,10 @@ fn run(s: *Sim, nodes: []const sim.NodeId) void {
 
         const cleared = p.level(clr).not();
         if (cleared != .low) {
-            const late = s.state(node, 2).*;
+            const late: *const [2]sim.Delays = @ptrCast(s.state(node, 4));
             for (&q) |*x| x.* = pick(cleared, .low, x.*);
-            for (q, 0..) |x, i| s.driveAfter(node, @intCast(i), x, late[0]);
-            s.driveAfter(node, 4, full(q), late[1]);
+            for (q, 0..) |x, i| s.driveAfter(node, @intCast(i), x, late[0].at(x));
+            s.driveAfter(node, 4, full(q), late[1].at(full(q)));
             if (cleared == .high) continue;
         }
 
@@ -107,7 +117,7 @@ fn pick(which: Level, a: Level, b: Level) Level {
     return switch (which) {
         .high => a,
         .low => b,
-        .unknown, .none => if (a == b) a else .unknown,
+        else => if (a == b) a else .unknown,
     };
 }
 

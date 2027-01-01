@@ -9,11 +9,25 @@ pub const Level = enum(u8) {
     unknown,
     /// Not driven (nc).
     none,
+    /// Driven by no output and no pull, but lightly by inputs, as those of
+    /// TTL do: some 1.4 V. They take it for high themselves, and to others
+    /// it may be anything. Only nets have it.
+    light,
 
-    /// What an input makes of it. Logically, a net that nothing drives may
-    /// be read as anything.
+    /// What an input makes of it, for `.light` still to be told by which
+    /// input (`read`). Logically, a net that nothing drives may be read as
+    /// anything.
     pub fn sampled(l: Level) Level {
         return if (l == .none) .unknown else l;
+    }
+
+    /// What an input makes of it that reads a light one as high, or not.
+    pub fn read(l: Level, light_is_high: bool) Level {
+        return switch (l) {
+            .low, .high, .unknown => l,
+            .none => .unknown,
+            .light => if (light_is_high) .high else .unknown,
+        };
     }
 
     pub fn of(b: bool) Level {
@@ -24,7 +38,7 @@ pub const Level = enum(u8) {
         return switch (a) {
             .low => .high,
             .high => .low,
-            .unknown, .none => .unknown,
+            else => .unknown,
         };
     }
 
@@ -38,14 +52,15 @@ pub const Level = enum(u8) {
         return a.not().both(b.not()).not();
     }
 
-    /// Of two that drive a net equally hard.
+    /// Of two that drive a net equally hard. A light one gives way to any.
     pub fn with(a: Level, b: Level) Level {
         if (a == .none or a == b) return b;
-        return if (b == .none) a else .unknown;
+        if (b == .none or b == .light) return a;
+        return if (a == .light) b else .unknown;
     }
 
     pub fn differ(a: Level, b: Level) Level {
-        if (a.sampled() == .unknown or b.sampled() == .unknown) return .unknown;
+        if (a.read(false) == .unknown or b.read(false) == .unknown) return .unknown;
         return .of(a != b);
     }
 };
@@ -59,4 +74,17 @@ test "an unknown level matters only where it decides" {
     try expectEqual(L.unknown, L.either(.unknown, .low));
     try expectEqual(L.unknown, L.differ(.high, .unknown));
     try expectEqual(L.high, L.differ(.high, .low));
+}
+
+test "a light one gives way, and is high only to those that take it so" {
+    const expectEqual = std.testing.expectEqual;
+    const L = Level;
+    for ([_]L{ .low, .high, .unknown }) |l| {
+        try expectEqual(l, L.with(.light, l));
+        try expectEqual(l, L.with(l, .light));
+    }
+    try expectEqual(L.light, L.with(.light, .none));
+    try expectEqual(L.light, L.with(.none, .light));
+    try expectEqual(L.high, L.read(.light, true));
+    try expectEqual(L.unknown, L.read(.light, false));
 }

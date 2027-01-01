@@ -14,6 +14,9 @@ pub const Type = struct {
     prototype: ?*const Type = null,
     /// As defined; `pin` has what this type adds.
     pins: []const Pin,
+    /// What its inputs drive their nets with. Null where they draw no current
+    /// to speak of, and where there is no family.
+    load: ?Load = null,
     /// What it adds to pins it inherits. It cannot change their ID or role.
     adds: []const Added = &.{},
     body: union(enum) {
@@ -60,8 +63,37 @@ pub const Type = struct {
         return x;
     }
 
+    /// What its inputs source into a net that is low, as TTL inputs do. It is
+    /// so little that whatever drives the net wins. Where nothing does, it
+    /// makes the net high to those inputs, and a resistor to ground has to
+    /// take all of it.
+    pub const Load = struct {
+        /// In mA, the most: IIL of the data sheet.
+        low: f64,
+        /// Pins that have another.
+        others: []const Other = &.{},
+
+        pub const Other = struct { ids: []const u16, low: f64 };
+    };
+
+    /// In mA; 0 if the pin with that index does not drive its net so.
+    pub fn loadOf(t: *const Type, index: usize) f64 {
+        const load = t.load orelse return 0;
+        const p = t.pins[index];
+        if (!p.role.reads()) return 0;
+        for (load.others) |x| if (std.mem.indexOfScalar(u16, x.ids, p.id) != null) return x.low;
+        return load.low;
+    }
+
+    /// For a family, after `in`.
+    pub fn loading(t: Type, load: Load) Type {
+        var x = t;
+        x.load = load;
+        return x;
+    }
+
     /// It in a logic family, which adds how long it takes.
-    pub fn in(comptime t: *const Type, name: []const u8, delays: *const [t.body.chip.ways.len]Delay) Type {
+    pub fn in(comptime t: *const Type, name: []const u8, delays: *const [t.body.chip.ways.len]Way) Type {
         var x = t.*;
         x.name = name;
         x.prototype = t;
@@ -196,23 +228,41 @@ pub const Chip = struct {
     ways: []const []const u8,
     /// How long each of `ways` takes in this family. Null where there is no family: then it is the
     /// design's to say, one for all.
-    delays: ?[]const Delay = null,
+    delays: ?[]const Way = null,
     /// Of a chip whose outputs let go: which of `ways` has them drive, and
     /// which let go.
     enable: ?struct { on: u8, off: u8 } = null,
     /// Adds its nodes. `delays` are those of `ways`, in quanta; `in` and `out` are to be
     /// given what stands behind those pins, in the order of `Type.pins`. A
     /// pin that is `io` is in both.
-    build: *const fn (b: *sim.Builder, delays: []const u32, in: []Behind, out: []sim.Output) sim.Builder.Error!void,
+    build: *const fn (b: *sim.Builder, delays: []const sim.Delays, in: []Behind, out: []sim.Output) sim.Builder.Error!void,
 };
 
-/// In ns, as the data sheet has it at 4.5 V and 50 pF.
+/// For an output to go high and to go low; of a way by which it lets go, from
+/// high and from low.
+pub const Way = struct {
+    rise: Delay,
+    fall: Delay,
+
+    /// From a sheet that has one for both.
+    pub fn same(typ: f64, max: f64) Way {
+        return .of(typ, max, typ, max);
+    }
+
+    pub fn of(rise: f64, most_rise: f64, fall: f64, most_fall: f64) Way {
+        return .{ .rise = .{ .typ = rise, .max = most_rise }, .fall = .{ .typ = fall, .max = most_fall } };
+    }
+};
+
+/// In ns, as the data sheet has it: for HC at 4.5 V and 50 pF, for LS at 5 V
+/// and the load it is measured with.
 pub const Delay = struct {
     /// Few sheets give one.
     min: ?f64 = null,
     /// At 25 °C.
     typ: f64,
-    /// Over the temperatures of the 74 series.
+    /// Over the temperatures of the 74 series; for LS, whose sheets have no
+    /// other, at 25 °C.
     max: f64,
 
     /// Without one from the sheet, a quarter of the typical: what an engineer
@@ -235,8 +285,17 @@ pub const all: []const Type = @import("gates.zig").all ++ [_]Type{
     @import("register_574.zig").hc,
     @import("transceiver_245.zig").any,
     @import("transceiver_245.zig").hc,
+    @import("decoder_138.zig").ls,
+    @import("counter_161.zig").ls,
+    @import("transceiver_245.zig").ls,
+    @import("register_374.zig").any,
+    @import("register_374.zig").ls,
     @import("inverters.zig").plain,
+    @import("inverters.zig").plain_ls,
+    @import("inverters.zig").open,
+    @import("inverters.zig").open_ls,
     @import("inverters.zig").schmitt,
+    @import("inverters.zig").schmitt_ls,
     @import("passive.zig").link,
     @import("passive.zig").shunt,
     @import("passive.zig").keeper,

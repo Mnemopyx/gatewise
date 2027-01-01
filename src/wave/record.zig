@@ -6,7 +6,7 @@ const sim = @import("sim");
 const Allocator = std.mem.Allocator;
 const Level = sim.Level;
 
-pub const Change = packed struct(u64) { level: u2, when: u62 };
+pub const Change = packed struct(u64) { level: u3, when: u61 };
 
 pub const Trace = struct {
     /// What it showed when recording began is the first. In order of time.

@@ -46,6 +46,9 @@ pub const Node = struct {
     net: u32,
     /// Whether its output is.
     weak: bool,
+    /// Its inputs drive their nets lightly, as those of TTL do, and take a
+    /// net that nothing else drives for high.
+    light: bool,
     /// Of the net that has this node's number.
     pull: root.Level,
 
@@ -91,6 +94,7 @@ pub const Circuit = struct {
         const slowest = r.intRangeAtMost(u32, 1, 12);
         for (c.nodes[0..c.len], 0..) |*n, i| {
             n.* = .{
+                .light = i >= ports and r.uintLessThan(u32, 4) == 0,
                 .kind = if (i < ports) .port else @fromBackingInt(@intCast(r.intRangeAtMost(u8, 1, std.enums.values(Kind).len - 1))),
                 .rise = r.intRangeAtMost(u32, 1, slowest),
                 .fall = r.intRangeAtMost(u32, 1, slowest),
@@ -122,10 +126,18 @@ pub const Circuit = struct {
         return c;
     }
 
+    /// With what inputs do to it.
+    pub fn pullOf(c: *const Circuit, net: u32) root.Level {
+        if (c.nodes[net].pull != .none) return c.nodes[net].pull;
+        for (c.nodes[0..c.len]) |n| if (n.light) for (n.wires[0..n.kind.inputs()]) |w|
+            if (c.nodes[w.from].net == net) return .light;
+        return .none;
+    }
+
     /// Whether the net is more than one output's own.
     pub fn shared(c: *const Circuit, net: u32) bool {
         if (c.nodes[net].net != net) return false;
-        if (c.nodes[net].pull != .none) return true;
+        if (c.pullOf(net) != .none) return true;
         for (c.nodes[0..c.len], 0..) |n, i| if (n.net == net and i != net) return true;
         return false;
     }
@@ -139,6 +151,7 @@ pub const Circuit = struct {
         var nodes: [max]root.Node = undefined;
         for (order) |i| {
             const n = c.nodes[i];
+            b.light_is_high = n.light;
             nodes[i] = try b.add(n.kind.sim(), .{ .rise = n.rise, .fall = n.fall });
             outputs[i] = nodes[i].out(0);
             b.start(outputs[i], n.start);
@@ -151,7 +164,7 @@ pub const Circuit = struct {
                 on[len] = outputs[k];
                 len += 1;
             };
-            nets[i] = try b.join(on[0..len], c.nodes[i].pull);
+            nets[i] = try b.join(on[0..len], c.pullOf(i));
         } else {
             nets[i] = outputs[i];
         };

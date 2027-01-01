@@ -200,8 +200,10 @@ pub const View = struct {
             };
             const level = value.level();
             defer before = level;
-            if (level == .none) {
-                l.rect(a, @round((top + bottom - thick) / 2), b, @round((top + bottom - thick) / 2) + thick, p.none);
+            if (level == .none or level == .light) {
+                // Above the middle if inputs take it for high.
+                const y = @round(if (level == .none) (top + bottom - thick) / 2 else top + (bottom - top) / 4);
+                l.rect(a, y, b, y + thick, p.none);
                 continue;
             }
             const known = level != .unknown;
@@ -217,7 +219,7 @@ pub const View = struct {
             const high = level == .high;
             if (high) l.rect(a, top, b, bottom, p.signal.faded(26));
             l.rect(a, if (high) top else bottom - thick, b, if (high) top + thick else bottom, p.signal);
-            if (before) |was| if (was != level and was != .none) l.rect(a, top, a + thick, bottom, p.signal);
+            if (before) |was| if (was != level and was != .none and was != .light) l.rect(a, top, a + thick, bottom, p.signal);
         }
     }
 
@@ -255,7 +257,7 @@ pub const View = struct {
             var buf: [16]u8 = undefined;
             _ = l.text(v.px(names), baseline, v.px(size), switch (value.level()) {
                 .unknown => p.unknown,
-                .none => p.none,
+                .none, .light => p.none,
                 else => if (row.bits.len > 1) p.word else p.signal,
             }, value.text(&buf));
         }

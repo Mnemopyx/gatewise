@@ -76,7 +76,7 @@ fn changes(r: *Run, until: u64, out: *std.Io.Writer) !void {
             try out.print("{d} {s} '{c}'\n", .{ t, x.name, @as(u8, switch (l) {
                 .low => '0',
                 .high => '1',
-                .none => 'Z',
+                .none, .light => 'Z',
                 .unknown => 'U',
             }) });
         }

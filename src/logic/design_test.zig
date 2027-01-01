@@ -829,3 +829,85 @@ test "out of memory anywhere leaves nothing behind" {
         }
     }.run, .{});
 }
+
+test "inputs of LS drive their net lightly" {
+    var l: Loaded = try .init(gpa,
+        \\supply V 5V
+        \\supply G 0V
+        \\G1 tristate delay=10ns
+        \\U1 74LS04
+        \\U2 74x04 delay=10ns
+        \\net V U1.VCC U2.VCC
+        \\net G U1.GND U2.GND U2.2A U2.3A U2.4A U2.5A U2.6A
+        \\net EN in G1.EN
+        \\net D in G1.A
+        \\net BUS G1.Y U1.1A U2.1A
+        \\net LS out U1.1Y
+        \\net ANY out U2.1Y
+        \\net NC out U1.3Y
+        \\drive EN 1 0@100ns 1@200ns
+        \\drive D 0
+    );
+    defer l.deinit();
+    // That five inputs of U1 are on no net is no mistake: they are high.
+    try l.expectProblems("");
+    for ([_]struct { []const u8, u64, sim.Level }{
+        .{ "NC", 50, .low },
+        .{ "BUS", 50, .low },
+        .{ "LS", 50, .high },
+        .{ "ANY", 50, .high },
+        .{ "BUS", 110, .light },
+        // To fall takes 10 ns, and to rise 9.
+        .{ "LS", 119, .high },
+        .{ "LS", 120, .low },
+        .{ "ANY", 120, .unknown },
+        .{ "BUS", 210, .low },
+        .{ "LS", 218, .low },
+        .{ "LS", 219, .high },
+        .{ "ANY", 220, .high },
+    }) |x| try expectEqual(x[2], try l.at(x[0], x[1] * 1000));
+}
+
+test "a resistor to ground has to take what LS inputs drive" {
+    // 0.4 mA each, and no more than 0.8 V.
+    for ([_]struct { []const u8, []const u8, sim.Level }{
+        .{ "1k", "X in U1.1A", .low },
+        .{ "1k", "X in U1.1A U1.2A", .low },
+        .{ "1k", "X in U1.1A U1.2A U1.3A", .unknown },
+        .{ "10k", "X in U1.1A", .unknown },
+    }) |x| {
+        var buf: [300]u8 = undefined;
+        var l: Loaded = try .init(gpa, try std.fmt.bufPrint(&buf, "supply V 5V\nsupply G 0V\nU1 74LS04\nR1 {s}\nnet V U1.VCC\nnet G U1.GND R1.2\nnet {s} R1.1\ndrive X z\n", .{ x[0], x[1] }));
+        defer l.deinit();
+        try expectEqual(x[2], try l.at("X", 1000));
+        try expectEqual(@as(usize, if (x[2] == .unknown) 1 else 0), l.d.problems.len);
+    }
+    var l: Loaded = try .init(gpa, "supply V 5V\nsupply G 0V\nU1 74LS04\nU2 74HC138\nR1 10k\nnet V U1.VCC U2.VCC U2.G1\nnet G U1.GND U2.GND R1.2 U2.B U2.C U2.G2A U2.G2B\nnet X U1.1A R1.1\nnet N U1.2A U2.A\n");
+    defer l.deinit();
+    try l.expectProblems(
+        \\8:5: X is pulled down by 10000 ohm, and its inputs drive 0.4 mA into it: that makes 4.00 V, and low is no more than 0.8. It is unknown while nothing else drives it
+        \\9:5: nothing drives N but its TTL inputs, lightly: high to them, and unknown to the others on it
+        \\
+    );
+}
+
+test "open outputs on one net" {
+    var l: Loaded = try .init(gpa,
+        \\supply V 5V
+        \\supply G 0V
+        \\U1 74LS05
+        \\R1 2.2k
+        \\net V U1.VCC R1.1
+        \\net G U1.GND
+        \\net A in U1.1A
+        \\net B in U1.2A
+        \\net NOR out U1.1Y U1.2Y R1.2
+        \\drive A 0 1@100ns 0@200ns
+        \\drive B 0 1@150ns 0@250ns
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    for ([_]struct { u64, sim.Level }{ .{ 99, .high }, .{ 114, .high }, .{ 115, .low }, .{ 266, .low }, .{ 267, .high } }) |x|
+        try expectEqual(x[1], try l.at("NOR", x[0] * 1000));
+    try l.expectConflicts("");
+}

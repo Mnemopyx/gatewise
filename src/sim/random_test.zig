@@ -23,14 +23,14 @@ const Plain = struct {
         var clock: [Circuit.max]Level = undefined;
         for (c.nodes[0..c.len], 0..) |n, i| {
             q[i] = n.start;
-            clock[i] = p.look(c, n.wires[1].from, 0, 1);
+            clock[i] = p.look(c, n.wires[1].from, 0, 1, n.light);
         }
         for (0..until + 1) |t| for (c.nodes[Circuit.ports..c.len], Circuit.ports..) |n, i| {
             var in: [3]Level = undefined;
             var woken = t == 0;
             for (n.wires[0..n.kind.inputs()], 0..) |w, k| {
-                in[k] = p.look(c, w.from, t, w.delay);
-                if (t > 0 and p.look(c, w.from, t - 1, w.delay) != in[k]) woken = true;
+                in[k] = p.look(c, w.from, t, w.delay, n.light);
+                if (t > 0 and p.look(c, w.from, t - 1, w.delay, n.light) != in[k]) woken = true;
             }
             if (!woken) continue;
             const v: Level = switch (n.kind) {
@@ -59,7 +59,7 @@ const Plain = struct {
             const delay = switch (v) {
                 .high => n.rise,
                 .low => n.fall,
-                .unknown, .none => @min(n.rise, n.fall),
+                else => @min(n.rise, n.fall),
             };
             @memset(p.shown[i][t + delay ..], v);
         };
@@ -67,12 +67,12 @@ const Plain = struct {
 
     /// What an input sees at the end of a wire. Before time began, an
     /// output showed what it starts with.
-    fn look(p: *const Plain, c: *const Circuit, node: u32, t: usize, delay: u32) Level {
-        return p.onNet(c, c.nodes[node].net, if (t < delay) null else t - delay).sampled();
+    fn look(p: *const Plain, c: *const Circuit, node: u32, t: usize, delay: u32, light: bool) Level {
+        return p.onNet(c, c.nodes[node].net, if (t < delay) null else t - delay).read(light);
     }
 
     fn onNet(p: *const Plain, c: *const Circuit, net: u32, t: ?usize) Level {
-        var m: Mix = .{ .weak = c.nodes[net].pull };
+        var m: Mix = .{ .weak = c.pullOf(net) };
         for (c.nodes[0..c.len], 0..) |n, i| if (n.net == net) m.add(if (t) |at| p.shown[i][at] else n.start, n.weak);
         return m.level();
     }

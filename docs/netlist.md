@@ -101,7 +101,20 @@ net C N3.Y N1.A
 
 These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so does the number. Names have no mark for what acts when low: `CLR`, `LOAD`, `OE`, `G2A`, `G2B`, and the outputs of the 138. Diagrams are to show it.
 
-`74x161` is the counter in no logic family yet, and `74HC161` the same in one. Without a family all its delays are that of the design, or its own `delay=`. In a family they are the typical ones of its data sheet, at 4.5 V, 25 °C and 50 pF, and it has no properties but `timing=`. A chip's `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
+`74x161` is the counter in no logic family yet, and `74HC161` the same in one. Without a family all its delays are that of the design, or its own `delay=`. In a family they are the typical ones of its data sheet, at 25 °C: for HC at 4.5 V and 50 pF, for LS at 5 V and the 15 or 45 pF its sheets use. It has no properties but `timing=`. A chip's `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net, but for those of LS.
+
+| | In no family | HC | LS |
+|---|---|---|---|
+| Six inverters | `74x04` | | `74LS04` |
+| The same with open outputs, which drive low or let go | `74x05` | | `74LS05` |
+| The same with Schmitt inputs | `74x14` | | `74LS14` |
+| Decoder | `74x138` | `74HC138` | `74LS138` |
+| Counter | `74x161` | `74HC161` | `74LS161` (the 161A) |
+| Transceiver | `74x245` | `74HC245` | `74LS245` |
+| Register, each input next to its output | `74x374` | | `74LS374` |
+| Register, inputs on one side | `74x574` | `74HC574` | |
+
+**Inputs of LS** drive their net, lightly. Whatever else drives the net wins. Where nothing does, LS inputs take it for high, and others cannot tell: to them it is unknown. So an LS input on no net is high, and no mistake. A resistor from a net to ground has to take what its LS inputs drive, 0.4 mA for most. If that makes more than 0.8 V across it, the net is unknown while nothing else drives it, and this is told. `pull=down` has no value, and holds the net low whatever is on it.
 
 ## Links and keepers
 

@@ -62,7 +62,7 @@ fn literal(l: sim.Level) []const u8 {
         .low => "'0'",
         .high => "'1'",
         .unknown => "'U'",
-        .none => "'Z'",
+        .none, .light => "'Z'",
     };
 }
 
@@ -77,6 +77,10 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
         \\end;
         \\function pin(x : std_logic) return std_logic is begin
         \\ if net(x) = 'Z' then return 'U'; else return net(x); end if;
+        \\end;
+        \\-- And one that drives it lightly.
+        \\function ttl(x : std_logic) return std_logic is begin
+        \\ if net(x) = 'Z' then return '1'; else return net(x); end if;
         \\end;
         \\
     , .{ seed, seed });
@@ -117,7 +121,7 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
             if (k > 0) try out.writeAll(", ");
             try source(c, &n, i, k, out);
         }
-        try out.print(")\n variable q : std_logic := {s}; variable c : std_logic := {s};", .{ literal(n.start), literal(startOf(c, nodes[n.wires[1].from].net).sampled()) });
+        try out.print(")\n variable q : std_logic := {s}; variable c : std_logic := {s};", .{ literal(n.start), literal(startOf(c, nodes[n.wires[1].from].net).read(n.light)) });
         try out.writeAll(" variable v, d : std_logic; variable sent, begun : boolean := false;\nbegin\n");
         // A driver is at its first level until then, and so has to say it.
         if (on) |net| try out.print(" if not begun then n{d} <= {s}; begun := true; end if;\n", .{ net, driven(c, i, n.start) });
@@ -150,7 +154,7 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
             try send(c, i, on, l, switch (l) {
                 .high => n.rise,
                 .low => n.fall,
-                .none, .unknown => @min(n.rise, n.fall),
+                else => @min(n.rise, n.fall),
             }, out);
             try out.writeAll("\n");
         }
@@ -187,13 +191,13 @@ fn driven(c: *const Circuit, node: usize, l: sim.Level) []const u8 {
         .low => "'L'",
         .high => "'H'",
         .unknown => "'W'",
-        .none => "'Z'",
+        .none, .light => "'Z'",
     };
 }
 
 /// What the net shows before time begins.
 fn startOf(c: *const Circuit, net: u32) sim.Level {
-    var m: sim.Mix = .{ .weak = c.nodes[net].pull };
+    var m: sim.Mix = .{ .weak = c.pullOf(net) };
     for (c.nodes[0..c.len]) |n| if (n.net == net) m.add(n.start, n.weak);
     return m.level();
 }
@@ -211,7 +215,7 @@ fn source(c: *const Circuit, n: anytype, i: usize, k: usize, out: *std.Io.Writer
 fn formula(c: *const Circuit, n: anytype, i: usize, text: []const u8, out: *std.Io.Writer) !void {
     for (text) |x| switch (x) {
         'A'...'C' => {
-            try out.writeAll("pin(");
+            try out.writeAll(if (n.light) "ttl(" else "pin(");
             try source(c, n, i, x - 'A', out);
             try out.writeAll(")");
         },

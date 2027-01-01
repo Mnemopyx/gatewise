@@ -27,9 +27,9 @@ const Bench = struct {
         defer b.deinit();
         var in: [20]root.Behind = undefined;
         var out: [20]sim.Output = undefined;
-        var delays: [8]u32 = undefined;
+        var delays: [8]sim.Delays = undefined;
         const chip = t.body.chip;
-        for (chip.ways, 0..) |_, i| delays[i] = if (chip.delays) |ns| @intFromFloat(ns[i].typ) else 5;
+        for (chip.ways, 0..) |_, i| delays[i] = if (chip.delays) |ns| .{ .rise = @intFromFloat(ns[i].rise.typ), .fall = @intFromFloat(ns[i].fall.typ) } else .same(5);
         try chip.build(&b, delays[0..chip.ways.len], in[0..t.inputs()], out[0..t.outputs()]);
         var at: [20]?sim.Output = @splat(null);
         var own: [20]?sim.Output = @splat(null);
@@ -95,7 +95,7 @@ test "pins are inherited, not repeated" {
         try std.testing.expect(t.sharesPins(p));
         try expectEqual(p.body.chip.build, made.build);
         if (made.delays) |d| try expectEqual(made.ways.len, d.len);
-        if (made.delays) |d| for (d) |x| try std.testing.expect(0 < x.shortest() and x.shortest() < x.typ and x.typ < x.max);
+        if (made.delays) |d| for (d) |way| for ([_]root.Delay{ way.rise, way.fall }) |x| try std.testing.expect(0 < x.shortest() and x.shortest() < x.typ and x.typ < x.max);
         for (t.adds) |x| try std.testing.expect(t.byId(x.id) != null);
     };
     // A 14 in place of a 04: the same pins, and more told of six of them.
@@ -128,7 +128,8 @@ test "a pin that passes goes to another, and a supply has no pull" {
 test "tags are of the pins they can be of" {
     for (root.all) |*t| for (0..t.pins.len) |i| {
         const p = t.pin(i);
-        if (p.tags.clock or p.tags.schmitt) try expectEqual(.in, p.role);
+        if (p.tags.clock) try expectEqual(.in, p.role);
+        if (p.tags.schmitt) try std.testing.expect(p.role.reads());
         if (p.tags.three_state or p.tags.open_drain) try expectEqual(.out, p.role);
         if (p.tags.active_low) try std.testing.expect(p.role == .in or p.role == .out);
     };
@@ -161,7 +162,8 @@ test "chips do as the tags of their pins say" {
             if (p.tags.clock and !same) clocked = true;
             for (after, &let_go) |l, *x| x.* = x.* or l == .none;
         }
-        for (t.pins, let_go[0..t.pins.len]) |p, x| {
+        for (let_go[0..t.pins.len], 0..) |x, k| {
+            const p = t.pin(k);
             if (p.tags.clock) try std.testing.expect(clocked);
             if (p.role == .out) try expectEqual(p.tags.three_state or p.tags.open_drain, x);
         }

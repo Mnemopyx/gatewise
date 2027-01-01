@@ -154,7 +154,7 @@ pub const Design = struct {
         };
         const delays = chip.delays orelse return null;
         const enable = chip.enable orelse return null;
-        return if (delays[enable.on].min == null) d.types[o.index].?.name else null;
+        return if (delays[enable.on].rise.min == null) d.types[o.index].?.name else null;
     }
 
     /// Writes the nets that went from one output to another, or had two at
@@ -230,11 +230,31 @@ const Maker = struct {
         up: bool = false,
         down: bool = false,
         hold: bool = false,
+        /// What inputs drive into it while it is low, in mA.
+        light: f64 = 0,
+        /// It has an input that makes nothing of that.
+        needs: bool = false,
+        /// It has an output that may let go.
+        lets_go: bool = false,
+        /// Of the resistors to ground, in siemens, where there is no other
+        /// pull down.
+        ground: f64 = 0,
 
         fn pull(d: *const Draft) Level {
-            if (d.up and d.down) return .unknown;
-            return if (d.up) .high else if (d.down) .low else .none;
+            if (d.up and (d.down or d.ground > 0)) return .unknown;
+            if (d.up) return .high;
+            if (d.down) return .low;
+            if (d.ground > 0) return if (d.dropped() > most_low) .unknown else .low;
+            return if (d.light > 0) .light else .none;
         }
+
+        /// The voltage that what the inputs drive makes across the resistors.
+        fn dropped(d: *const Draft) f64 {
+            return d.light * 1e-3 / d.ground;
+        }
+
+        /// What TTL is sure to take for low.
+        const most_low = 0.8;
     };
 
     fn problem(m: *Maker, word: []const u8, comptime text: []const u8, args: anytype) Allocator.Error!void {
@@ -315,31 +335,33 @@ const Maker = struct {
     }
 
     fn addChip(m: *Maker, p: netlist.Part, c: parts.Chip, usual: u32, made: *Made) Allocator.Error!void {
-        const all = try m.a.alloc(Range, c.ways.len);
+        const all = try m.a.alloc([2]Range, c.ways.len);
         if (p.start != null) try m.problem(p.name, "{s} is a chip, and has no start=", .{p.name});
         if (c.delays) |sheet| {
             if (p.rise != null or p.fall != null or p.min != null or p.max != null)
                 try m.problem(p.name, "{s} is a {s}, whose delays are those of its family", .{ p.name, p.kind.ic });
             var fits = true;
-            for (sheet, all) |ns, *d| {
-                d.* = .{
+            for (sheet, all) |way, *d| for ([_]parts.Delay{ way.rise, way.fall }, d) |ns, *r| {
+                r.* = .{
                     // Less than a quantum is none.
                     .min = m.count(ns.shortest() * 1e-9) orelse 0,
                     .typ = m.count(ns.typ * 1e-9) orelse 1,
                     .max = m.count(ns.max * 1e-9) orelse 1,
                 };
                 if (m.count(ns.typ * 1e-9) == null or m.count(ns.max * 1e-9) == null) fits = false;
-            }
-            if (!fits) try m.problem(p.kind.ic, "the quantum does not suit a {s}, whose delays are some {d} ns", .{ p.kind.ic, sheet[0].typ });
+            };
+            if (!fits) try m.problem(p.kind.ic, "the quantum does not suit a {s}, whose delays are some {d} ns", .{ p.kind.ic, sheet[0].rise.typ });
         } else {
             if (!sameBoth(p)) try m.problem(p.name, "{s} is a chip, and takes the same time to rise and to fall: delay=", .{p.name});
             const typ = if (p.rise orelse p.fall) |w| try m.quanta(w) else usual;
-            @memset(all, (try m.rangesOf(p, typ, typ))[0]);
+            @memset(all, try m.rangesOf(p, typ, typ));
         }
         const t = p.timing orelse m.n.timing;
-        const delays = try m.a.alloc(u32, c.ways.len);
-        for (all, delays) |r, *d| d.* = r.pick(t);
+        const delays = try m.a.alloc(sim.Delays, c.ways.len);
+        for (all, delays) |r, *d| d.* = .{ .rise = r[0].pick(t), .fall = r[1].pick(t) };
         made.first = @intCast(m.b.nodes.items.len);
+        m.b.light_is_high = made.type.?.load != null;
+        defer m.b.light_is_high = false;
         c.build(&m.b, delays, made.in, made.out) catch |e| return only(e);
         if (c.enable) |e| for (made.out) |o| m.b.setSlack(o, timing.slack(all[e.on], all[e.off], t)) catch |err| return only(err);
     }
@@ -438,6 +460,10 @@ const Maker = struct {
                 .hold => d.hold = true,
                 .none => {},
             }
+            const load = t.loadOf(k);
+            d.light += load;
+            if (role.reads() and load == 0) d.needs = true;
+            if (role == .io or t.pin(k).tags.three_state or t.pin(k).tags.open_drain) d.lets_go = true;
             if (role.reads()) for (made.in[t.inputsBefore(k)]) |x| if (x) |to| try d.inputs.append(m.a, to);
             switch (role) {
                 .in, .passive, .nc => {},
@@ -491,7 +517,7 @@ const Maker = struct {
             const d = &m.drafts[m.firsts[ends[1 - from]]];
             switch (supplyLevel(supplies[from].?)) {
                 .high => d.up = true,
-                .low => d.down = true,
+                .low => d.ground += 1 / @max(p.kind.resistor.si() catch 0, 1e-3),
                 else => try m.problem(p.name, "{s} pulls to less than 0 V, which means nothing to logical nets", .{p.name}),
             }
         }
@@ -517,6 +543,8 @@ const Maker = struct {
                     out.port = port;
                 }
                 try d.drivers.append(m.a, port);
+                // A program may have it do so, if the netlist does not.
+                d.lets_go = true;
             }
             switch (net.pull) {
                 .up => d.up = true,
@@ -534,15 +562,19 @@ const Maker = struct {
             const supply = m.supplyOf(i);
             if (supply) |s| {
                 if (supplyLevel(s) == .unknown and d.inputs.items.len > 0) try m.problem(s.name, "{s} is less than 0 V, which means nothing to logical inputs", .{s.name});
-            } else if (d.up and d.down) try m.problem(net.name, "{s} is pulled up and down: a logical net is unknown then while nothing drives it", .{net.name});
+            } else if (d.up and (d.down or d.ground > 0)) try m.problem(net.name, "{s} is pulled up and down: a logical net is unknown then while nothing drives it", .{net.name});
+            if (supply == null and !d.up and !d.down and d.ground > 0 and d.pull() == .unknown)
+                try m.problem(net.name, "{s} is pulled down by {d:.0} ohm, and its inputs drive {d:.1} mA into it: that makes {d:.2} V, and low is no more than {d}. It is unknown while nothing else drives it", .{ net.name, 1 / d.ground, d.light, d.dropped(), Draft.most_low });
             if (d.drivers.items.len == 0 and d.inputs.items.len > 0 and d.pull() == .none) try m.problem(net.name, "nothing drives {s}", .{net.name});
+            if (d.drivers.items.len == 0 and d.pull() == .light and d.needs)
+                try m.problem(net.name, "nothing drives {s} but its TTL inputs, lightly: high to them, and unknown to the others on it", .{net.name});
             var strong: usize = 0;
             for (d.drivers.items) |o| strong += @intFromBool(!m.b.isWeak(o));
             for (m.n.nets, m.firsts) |x, f| if (f == i and x.gap != null and strong < 2)
                 try m.problem(x.gap.?.word, "{s} has no two outputs to keep apart", .{x.name});
             var keeper: ?sim.Node = null;
             if (d.hold and supply == null) {
-                if (d.pull() != .none) try m.problem(net.name, "{s} is pulled, and also held at the level it had: a logical net is unknown where the two differ and nothing drives it", .{net.name});
+                if (d.pull() != .none and d.pull() != .light) try m.problem(net.name, "{s} is pulled, and also held at the level it had: a logical net is unknown where the two differ and nothing drives it", .{net.name});
                 // It follows the net a quantum later, and so still has the
                 // level from before when the last driver lets go.
                 keeper = m.b.add(sim.kinds.buffer, .same(1)) catch |e| return only(e);
@@ -551,10 +583,10 @@ const Maker = struct {
                 try d.drivers.append(m.a, keeper.?.out(0));
             }
 
-            if (d.drivers.items.len == 1 and (supply != null or d.pull() == .none)) {
+            if (d.drivers.items.len == 1 and (supply != null or d.pull() == .none or d.pull() == .light and !d.lets_go)) {
                 out.output = d.drivers.items[0];
             } else {
-                out.output = m.b.join(d.drivers.items, d.pull()) catch |e| return only(e);
+                out.output = m.b.join(d.drivers.items, if (supply != null and d.pull() == .light) .none else d.pull()) catch |e| return only(e);
                 try m.owners.append(m.a, .{ .net = @intCast(i) });
             }
             if (keeper) |k| try d.inputs.append(m.a, k.in(0));
@@ -612,11 +644,18 @@ const Maker = struct {
                     const level: Level = switch (pin.pull) {
                         .up => .high,
                         .down => .low,
-                        .none, .hold => .none,
+                        .none, .hold => if (t.load != null) .light else .none,
                     };
                     const alone = m.b.join(&.{made.out[t.outputsBefore(k)]}, level) catch |e| return only(e);
                     try m.owners.append(m.a, .{ .part = .{ .index = @intCast(i) } });
                     for (made.in[t.inputsBefore(k)]) |x| if (x) |to| m.b.connect(alone, to, 0) catch |e| return only(e);
+                    continue;
+                }
+                if (pin.role == .in and pin.pull == .none and t.load != null) {
+                    // High to itself.
+                    const open = m.b.join(&.{}, .light) catch |e| return only(e);
+                    try m.owners.append(m.a, .{ .part = .{ .index = @intCast(i) } });
+                    for (made.in[t.inputsBefore(k)]) |x| if (x) |to| m.b.connect(open, to, 0) catch |e| return only(e);
                     continue;
                 }
                 if (pin.role != .in or pin.pull == .none) {

@@ -57,7 +57,10 @@ pub const Pins = struct {
     }
 
     pub fn level(p: Pins, comptime i: u5) Level {
-        const pin = @as(Mask, 1) << i;
+        return p.at(@as(Mask, 1) << i);
+    }
+
+    pub fn at(p: Pins, pin: Mask) Level {
         if (p.unknown & pin != 0) return .unknown;
         return .of(p.high & pin != 0);
     }

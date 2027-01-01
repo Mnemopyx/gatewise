@@ -10,6 +10,7 @@ const Wake = @import("pins.zig").Wake;
 const Turns = @import("turns.zig").Turns;
 const Slack = @import("turns.zig").Slack;
 const queue = @import("queue.zig");
+const Delays = @import("builder.zig").Delays;
 const Queue = queue.Queue;
 const none = queue.none;
 
@@ -57,6 +58,8 @@ pub const Sim = struct {
         /// Where it samples next: an index in `points`.
         point: u16,
         woken: bool = false,
+        /// Its inputs read a light level as high.
+        light_is_high: bool,
     };
 
     /// A sampling point: what wakes the nodes that are at it, and what they
@@ -120,7 +123,7 @@ pub const Sim = struct {
                 .low => &n.low,
                 .high => &n.high,
                 .unknown => &n.unknown,
-                .none => null,
+                .none, .light => null,
             };
         }
 
@@ -210,6 +213,12 @@ pub const Sim = struct {
         return s.outputs[s.nodes[@backingInt(node)].first_output + n].driven;
     }
 
+    /// Of output number `n`.
+    pub inline fn delaysOf(s: *const Sim, node: NodeId, n: u32) Delays {
+        const out = &s.outputs[s.nodes[@backingInt(node)].first_output + n];
+        return .{ .rise = out.rise, .fall = out.fall };
+    }
+
     /// What the node keeps from one waking to the next: at first, what
     /// `Builder.setState` gave it, or 0.
     pub fn state(s: *Sim, node: NodeId, comptime n: usize) *[n]u32 {
@@ -236,7 +245,7 @@ pub const Sim = struct {
         s.driveAfter(node, n, level, switch (level) {
             .high => out.rise,
             .low => out.fall,
-            .unknown, .none => @min(out.rise, out.fall),
+            else => @min(out.rise, out.fall),
         });
     }
 
@@ -314,7 +323,7 @@ pub const Sim = struct {
             e = ev.next;
             if (ev.line == none) continue;
             const line = s.lines[ev.line];
-            if (line.delay == 0) s.show(line.output, ev) else s.bring(ev.line, ev.level);
+            if (line.delay == 0) s.show(line.output, ev) else s.bring(ev.line, ev.level, true);
         }
         // Only now: one output may have let go as another took over, and
         // what was between is nowhere.
@@ -328,9 +337,16 @@ pub const Sim = struct {
         s.unsettled.clearRetainingCapacity();
     }
 
-    fn bring(s: *Sim, l: u32, level: Level) void {
+    /// `light`: it is or may have been a light level, which is another to some
+    /// inputs than to others, and to some no change.
+    fn bring(s: *Sim, l: u32, sent: Level, light: bool) void {
         for (s.targets[s.lines[l].first_target..s.lines[l + 1].first_target]) |to| {
             const node = &s.nodes[to.node];
+            var level = sent;
+            if (light) {
+                level = sent.read(node.light_is_high);
+                if (node.pins.at(to.pin) == level) continue;
+            }
             if (node.pins.deliver(&s.points[node.point].wake, to.pin, level)) s.wakeUp(to.node);
         }
     }
@@ -376,7 +392,7 @@ pub const Sim = struct {
         }
         const to = level.sampled();
         if (to == before.sampled()) return;
-        s.bring(out.first_line, to);
+        s.bring(out.first_line, to, to == .light or before == .light);
         var l = out.first_line + 1;
         while (s.lines[l].output == o) : (l += 1) _ = s.queueUp(when + s.lines[l].delay, l, to);
     }

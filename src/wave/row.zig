@@ -16,6 +16,8 @@ pub const Value = struct {
     high: u64 = 0,
     unknown: u64 = 0,
     none: u64 = 0,
+    /// Those of `none` that inputs drive lightly.
+    light: u64 = 0,
 
     pub fn put(v: *Value, bit: u6, to: Level) void {
         const b = @as(u64, 1) << bit;
@@ -24,6 +26,10 @@ pub const Value = struct {
             .high => v.high |= b,
             .unknown => v.unknown |= b,
             .none => v.none |= b,
+            .light => {
+                v.none |= b;
+                v.light |= b;
+            },
         }
     }
 
@@ -31,11 +37,12 @@ pub const Value = struct {
     pub fn level(v: Value) Level {
         if (v.unknown == 0 and v.none == 0) return .of(v.high != 0);
         const all = if (v.len == 64) std.math.maxInt(u64) else (@as(u64, 1) << @intCast(v.len)) - 1;
-        return if (v.none == all) .none else .unknown;
+        if (v.none != all) return .unknown;
+        return if (v.light == all) .light else .none;
     }
 
     /// Hexadecimal; X for a digit with an unknown bit, Z for one that
-    /// nothing drives.
+    /// no output drives.
     pub fn text(v: Value, buf: *[16]u8) []const u8 {
         const digits = (@as(usize, v.len) + 3) / 4;
         for (buf[0..digits], 0..) |*c, i| {

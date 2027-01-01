@@ -20,7 +20,21 @@ pub const any: root.Type = .{
 
 /// SN74HC245, TI SCLS131F, 6.6, with 50 pF. It gives none from DIR: that is
 /// taken to be as from OE.
-pub const hc = any.in("74HC245", &.{ .{ .typ = 15, .max = 26 }, .{ .typ = 23, .max = 58 }, .{ .typ = 25, .max = 50 } });
+pub const hc = any.in("74HC245", &.{ .same(15, 26), .same(23, 58), .same(25, 50) });
+
+/// SN74LS245, TI SDLS146B, 7.6, with 45 pF, and 5 pF to let go. All of a side
+/// begins and lets go at once here, so these are the longer of two: to drive
+/// high it takes 25, and the longest to let go of a low is 25.
+pub const ls = hysteresis: {
+    var x = any.in("74LS245", &.{ .same(8, 12), .same(27, 40), .same(15, 28) }).loading(.{ .low = 0.2 });
+    x.adds = &adds;
+    break :hysteresis x;
+};
+const adds = blk: {
+    var list: [16]root.Type.Added = undefined;
+    for (a_ids ++ b_ids, &list) |id, *x| x.* = .{ .id = id, .tags = .{ .schmitt = true } };
+    break :blk list;
+};
 
 const a_ids = [8]u16{ 2, 3, 4, 5, 6, 7, 8, 9 };
 const b_ids = [8]u16{ 10, 11, 12, 13, 14, 15, 16, 17 };
@@ -48,9 +62,9 @@ const pins = [_]root.Pin{
     .{ .id = 20, .names = &.{"VCC"}, .number = 20, .role = .vcc },
 };
 
-fn build(b: *sim.Builder, delays: []const u32, in: []root.Behind, out: []sim.Output) sim.Builder.Error!void {
-    const node = try b.add(kind, .same(delays[0]));
-    b.setState(node, delays[0..3]);
+fn build(b: *sim.Builder, delays: []const sim.Delays, in: []root.Behind, out: []sim.Output) sim.Builder.Error!void {
+    const node = try b.add(kind, delays[0]);
+    b.setState(node, &.{ delays[0].rise, delays[0].fall, delays[1].most(), delays[2].most() });
     in[0] = .{ node.in(dir), null };
     in[17] = .{ node.in(oe), null };
     for (0..8) |i| {
@@ -99,7 +113,7 @@ const all = a_side | b_side | control;
 
 const State = extern struct {
     /// How long a line takes, and to drive and to let go after OE or DIR.
-    pass: u32,
+    pass: sim.Delays,
     enable: u32,
     disable: u32,
     /// Those of A and those of B.
@@ -194,13 +208,14 @@ fn pass(s: *Sim, node: sim.NodeId, k: *const State, side: *const Side, i: usize,
     const now = s.now();
     const o: u32 = @intCast(8 * i + line);
     const level = source(p, i, line);
-    const there = now + k.pass;
+    const late = k.pass.at(level);
+    const there = now + late;
     const from = side.from.of();
     const until = side.until.of();
     switch (side.told) {
         Side.on => if (there < until and until < from) {
             // It lets go first, and then drives again.
-            s.driveAfter(node, o, level, k.pass);
+            s.driveAfter(node, o, level, late);
             s.driveAfter(node, o, .none, @intCast(until - now));
             s.driveAfter(node, o, level, @intCast(from - now));
         } else s.driveAfter(node, o, level, @intCast(@max(there, from) - now)),

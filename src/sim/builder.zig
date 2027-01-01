@@ -30,12 +30,25 @@ pub const Kind = struct {
 };
 
 /// How long an output takes to go high, and low, in quanta.
-pub const Delays = struct {
+pub const Delays = extern struct {
     rise: u32,
     fall: u32,
 
     pub fn same(d: u32) Delays {
         return .{ .rise = d, .fall = d };
+    }
+
+    /// To go to that level, or for an output that lets go, from it.
+    pub fn at(d: Delays, level: Level) u32 {
+        return switch (level) {
+            .high => d.rise,
+            .low => d.fall,
+            else => @min(d.rise, d.fall),
+        };
+    }
+
+    pub fn most(d: Delays) u32 {
+        return @max(d.rise, d.fall);
     }
 };
 
@@ -60,6 +73,9 @@ pub const Builder = struct {
     wires: std.ArrayList(?Wire) = .empty,
     outputs: std.ArrayList(Sim.OutputState) = .empty,
     points: std.ArrayList(Sim.Point) = .empty,
+    /// Of the nodes added from now on: their inputs read a light level as
+    /// high, as TTL does.
+    light_is_high: bool = false,
     slack: std.ArrayList(struct { output: u32, slack: Slack }) = .empty,
     shared: std.ArrayList(Joint) = .empty,
     drivers: std.ArrayList(u32) = .empty,
@@ -100,6 +116,7 @@ pub const Builder = struct {
         };
         try b.nodes.append(b.gpa, .{
             .pins = .{},
+            .light_is_high = b.light_is_high,
             .first_output = node.first_output,
             .first_state = @intCast(b.states.items.len),
             .point = first + kind.starts,
@@ -220,7 +237,7 @@ pub const Builder = struct {
             wires[n] = w orelse continue;
             const joined = outputs[wires[n].output].joined;
             if (joined != Queue.nothing) wires[n].output = shared[joined].output;
-            nodes[to.node].pins.put(to.pin, outputs[wires[n].output].level.sampled());
+            nodes[to.node].pins.put(to.pin, outputs[wires[n].output].level.read(nodes[to.node].light_is_high));
             n += 1;
         }
         std.mem.sort(Wire, wires[0..n], {}, struct {

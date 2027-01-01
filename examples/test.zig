@@ -50,6 +50,15 @@ test "the latch is set and reset, and the ring runs" {
     });
 }
 
+test "what LS inputs make of a net that nothing else drives" {
+    try expect(@embedFile("light-drive.net"), 6, &.{
+        .{ "BUS", 209_999, .low },     .{ "BUS", 210_000, .light },
+        .{ "OFF", 210_000, .low },     .{ "LS", 219_999, .high },
+        .{ "ANY", 219_999, .high },    .{ "LS", 220_000, .low },
+        .{ "ANY", 220_000, .unknown }, .{ "NOFF", 400_000, .high },
+    });
+}
+
 test "the bus is turned too soon at worst, until G1 waits for longer" {
     const text = @embedFile("bus-turn.net");
     try expect(text, 5, &.{

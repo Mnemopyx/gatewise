@@ -73,7 +73,7 @@ pub const tristate: Kind = .{
                 s.drive(node, 0, switch (in.level(1)) {
                     .high => in.level(0),
                     .low => .none,
-                    .unknown, .none => .unknown,
+                    else => .unknown,
                 });
             }
         }
@@ -96,7 +96,7 @@ pub const latch: Kind = .{
                     .high => s.drive(node, 0, d),
                     .low => {},
                     // Whether it follows or holds only matters if they differ.
-                    .unknown, .none => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
+                    else => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
                 }
             }
         }
@@ -117,7 +117,7 @@ pub const flip_flop: Kind = .{
                 switch (in.edge(1)) {
                     .high => s.drive(node, 0, d),
                     .low => {},
-                    .unknown, .none => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
+                    else => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
                 }
             }
         }

@@ -2,6 +2,7 @@
 //! 138: three address lines to one low output of eight, if all of three
 //! enables allow it.
 
+const std = @import("std");
 const sim = @import("sim");
 const root = @import("root.zig");
 const Sim = sim.Sim;
@@ -11,12 +12,16 @@ const Level = sim.Level;
 pub const any: root.Type = .{
     .name = "74x138",
     .pins = &pins,
-    .body = .{ .chip = .{ .ways = &.{"address or enable to Y"}, .build = build } },
+    .body = .{ .chip = .{ .ways = &.{ "address to Y", "enable to Y" }, .build = build } },
 };
 
-/// SN74HC138, TI SCLS107G, 6.9 and 6.10. The longest from an enable is
-/// 39, and is taken to be that from the address.
-pub const hc = any.in("74HC138", &.{.{ .typ = 18, .max = 45 }});
+/// SN74HC138, TI SCLS107G, 6.9 and 6.10.
+pub const hc = any.in("74HC138", &.{ .same(18, 45), .same(18, 39) });
+
+/// SN74LS138, TI SDLS014, with 15 pF. Inside, a line goes through two or three
+/// gates, by the output and the pin; these are the times of three.
+pub const ls = any.in("74LS138", &.{ .of(21, 27, 20, 39), .of(14, 26, 13, 38) })
+    .loading(.{ .low = 0.4, .others = &.{.{ .ids = &.{ 1, 2, 3 }, .low = 0.2 }} });
 
 const pins = [_]root.Pin{
     .{ .id = 1, .names = &.{ "A", "A0" }, .number = 1, .role = .in },
@@ -37,38 +42,84 @@ const pins = [_]root.Pin{
     .{ .id = 16, .names = &.{"VCC"}, .number = 16, .role = .vcc },
 };
 
-fn build(b: *sim.Builder, delays: []const u32, in: []root.Behind, out: []sim.Output) sim.Builder.Error!void {
-    const node = try b.add(kind, .same(delays[0]));
-    for (in, 0..) |*x, i| x.* = .{ node.in(@intCast(i)), null };
+fn build(b: *sim.Builder, delays: []const sim.Delays, in: []root.Behind, out: []sim.Output) sim.Builder.Error!void {
+    const address, const enable = .{ delays[0], delays[1] };
+    if (std.meta.eql(address, enable)) {
+        const node = try b.add(whole, address);
+        for (in, 0..) |*x, i| x.* = .{ node.in(@intCast(i)), null };
+        for (out, 0..) |*x, i| x.* = node.out(@intCast(7 - i));
+        return;
+    }
+    // The address is longer on its way, and meets the enables inside. A
+    // line that is chosen goes low.
+    const lines = try b.add(decoder, .{ .rise = @max(address.fall -| enable.fall, 1), .fall = @max(address.rise -| enable.rise, 1) });
+    const node = try b.add(gated, enable);
+    for (in, 0..) |*x, i| x.* = .{ if (i < 3) lines.in(@intCast(i)) else node.in(@intCast(8 + i - 3)), null };
+    for (0..8) |i| try b.connect(lines.out(@intCast(i)), node.in(@intCast(i)), 0);
     for (out, 0..) |*x, i| x.* = node.out(@intCast(7 - i));
 }
 
 /// Inputs A, B, C, G2A, G2B, G1; outputs Y0 to Y7.
-const kind: sim.Kind = .{
+const whole: sim.Kind = .{
     .inputs = 6,
     .outputs = 8,
     .wake = .{ .rise = 0b111111, .fall = 0b111111, .hold = 0b100000, .hold_at = .low },
-    .program = run,
+    .program = runWhole,
 };
 
-/// The outputs, a bit each, whose number has that address bit.
+/// Inputs A, B, C; outputs high for the line they say.
+const decoder: sim.Kind = .{
+    .inputs = 3,
+    .outputs = 8,
+    .wake = .{ .rise = 0b111, .fall = 0b111 },
+    .program = runDecoder,
+};
+
+/// Inputs the eight of `decoder`, G2A, G2B, G1; outputs Y0 to Y7.
+const gated: sim.Kind = .{
+    .inputs = 11,
+    .outputs = 8,
+    .wake = .{ .rise = 0x7ff, .fall = 0x7ff, .hold = 1 << 10, .hold_at = .low },
+    .program = runGated,
+};
+
+/// The lines, a bit each, whose number has that address bit.
 const ones = [3]u8{ 0b10101010, 0b11001100, 0b11110000 };
 
-fn run(s: *Sim, nodes: []const sim.NodeId) void {
+/// Those the address may mean; with all of it known, one.
+inline fn linesOf(p: sim.Pins) struct { may: u8, chosen: Level } {
+    var may: u8 = 0xff;
+    for (ones, 0..) |m, i| {
+        const pin = @as(u32, 1) << @intCast(i);
+        if (p.unknown & pin == 0) may &= if (p.high & pin != 0) m else ~m;
+    }
+    return .{ .may = may, .chosen = if (p.unknown & 0b111 == 0) .high else .unknown };
+}
+
+inline fn enabled(p: sim.Pins, comptime first: u5) Level {
+    return p.level(first + 2).both(p.level(first).not()).both(p.level(first + 1).not());
+}
+
+fn runWhole(s: *Sim, nodes: []const sim.NodeId) void {
     for (nodes) |node| {
         const p = s.sample(node);
-        // Those the address may mean; with all of it known, one.
-        var may: u8 = 0xff;
-        for (ones, 0..) |m, i| {
-            const pin = @as(u32, 1) << @intCast(i);
-            if (p.unknown & pin == 0) may &= if (p.high & pin != 0) m else ~m;
-        }
-        const enabled = p.level(5).both(p.level(3).not()).both(p.level(4).not());
-        const chosen: Level = switch (enabled) {
-            .low => .high,
-            .high => if (p.unknown & 0b111 == 0) .low else .unknown,
-            .unknown, .none => .unknown,
-        };
-        for (0..8) |i| s.drive(node, @intCast(i), if (may >> @intCast(i) & 1 == 1) chosen else .high);
+        const lines = linesOf(p);
+        const chosen = lines.chosen.both(enabled(p, 3)).not();
+        for (0..8) |i| s.drive(node, @intCast(i), if (lines.may >> @intCast(i) & 1 == 1) chosen else .high);
+    }
+}
+
+fn runDecoder(s: *Sim, nodes: []const sim.NodeId) void {
+    for (nodes) |node| {
+        const lines = linesOf(s.sample(node));
+        for (0..8) |i| s.drive(node, @intCast(i), if (lines.may >> @intCast(i) & 1 == 1) lines.chosen else .low);
+    }
+}
+
+fn runGated(s: *Sim, nodes: []const sim.NodeId) void {
+    for (nodes) |node| {
+        const p = s.sample(node);
+        const on = enabled(p, 8);
+        inline for (0..8) |i| s.drive(node, i, p.level(i).both(on).not());
     }
 }

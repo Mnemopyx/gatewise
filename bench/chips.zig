@@ -7,7 +7,7 @@ const gatewise = @import("gatewise");
 const sim = gatewise.sim;
 const parts = gatewise.parts;
 
-const names = [_][]const u8{ "74HC138", "74HC161", "74HC574", "74HC245" };
+const names = [_][]const u8{ "74HC138", "74HC161", "74HC574", "74HC245", "74LS138", "74LS161", "74LS374", "74LS245", "74LS04", "74LS05" };
 
 /// How often an input changes. Many do so while what came before is still
 /// on its way through.
@@ -117,7 +117,7 @@ fn watch(d: *gatewise.logic.Design, t: *const parts.Type, until: u64, out: *std.
             if (x.supply == null and t.pins[t.find(x.name[1..]).?].role.drives() and l != before[i]) try out.print("{d} {s} {s}\n", .{ now, x.name, switch (l) {
                 .low => "'0'",
                 .high => "'1'",
-                .none => "'Z'",
+                .none, .light => "'Z'",
                 .unknown => "'X'",
             } });
         }
@@ -130,7 +130,7 @@ pub fn vhdl(seed: u64, out: *std.Io.Writer) !void {
     try out.print("library ieee; use ieee.std_logic_1164.all; use std.textio.all;\nentity c{d} is end;\narchitecture a of c{d} is\n", .{ seed, seed });
     for (r.type.pins) |p| if (p.role.reads() or p.role.drives())
         try out.print("signal P{d} : std_logic := 'U'; signal N{d} : std_ulogic := 'X';\n", .{ p.number, p.number });
-    try out.print("begin\nchip : entity work.hc{s} generic map ({}) port map (", .{ r.type.name[4..], slow(seed) });
+    try out.print("begin\nchip : entity work.sn{s} generic map ({}, {}) port map (", .{ r.type.name[4..], std.mem.eql(u8, r.type.name[2..4], "LS"), slow(seed) });
     var comma: []const u8 = "";
     for ([_]parts.Pin.Role{ .in, .out, .io }) |role| for (r.type.pins) |p| if (p.role == role) {
         try out.print("{s}P{d}", .{ comma, p.number });

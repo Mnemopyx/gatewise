@@ -20,9 +20,14 @@ pub const Range = struct {
 };
 
 /// How much sooner an output may begin to drive than it does in the
-/// simulation, and how much later let go.
-pub fn slack(enable: Range, disable: Range, t: Timing) sim.Slack {
-    return .{ .early = enable.pick(t) -| enable.min, .late = disable.max -| disable.pick(t) };
+/// simulation, and how much later let go. Of each, high and low.
+pub fn slack(enable: [2]Range, disable: [2]Range, t: Timing) sim.Slack {
+    var x: sim.Slack = .{};
+    for (enable, disable) |on, off| {
+        x.early = @max(x.early, on.pick(t) -| on.min);
+        x.late = @max(x.late, off.max -| off.pick(t));
+    }
+    return x;
 }
 
 /// Seconds as somebody would write them: "4.25 ns".

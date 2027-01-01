@@ -53,7 +53,7 @@ pub fn write(gpa: std.mem.Allocator, n: *const Netlist, entity: []const u8, stim
     for (n.parts, on, 0..) |p, pins, i| {
         const t = parts.find(p.kind.ic).?;
         if (t.body == .chip) {
-            try out.print("u{d} : entity work.hc{s} port map (", .{ i, t.name[4..] });
+            try out.print("u{d} : entity work.sn{s} port map (", .{ i, t.name[4..] });
             var comma: []const u8 = "";
             for ([_]parts.Pin.Role{ .in, .out, .io }) |role| for (t.pins, pins) |pin, net| if (pin.role == role) {
                 try out.print("{s}{s}", .{ comma, if (net) |x| n.nets[x].name else "open" });
