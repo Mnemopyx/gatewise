@@ -93,6 +93,17 @@ test "pins are inherited, not repeated" {
     try std.testing.expect(!root.find("74HC138").?.sharesPins(root.find("74HC161").?));
 }
 
+test "a pin that passes goes to another, and no other kind does" {
+    for (root.all) |*t| for (t.pins, 0..) |p, i| {
+        try expectEqual(p.role == .pass, p.conductor != 0);
+        if (p.role != .pass) continue;
+        const other = for (t.pins, 0..) |x, k| {
+            if (k != i and x.conductor == p.conductor) break x;
+        } else return error.LeadsNowhere;
+        if (t.pins.len == 16) try expectEqual(17, p.number + other.number);
+    };
+}
+
 test "138: every row of its table" {
     var b: Bench = try .init("74HC138");
     defer b.sim.deinit();

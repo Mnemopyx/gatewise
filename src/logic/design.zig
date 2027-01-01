@@ -42,6 +42,7 @@ pub const Design = struct {
         var m: Maker = .{ .a = arena.allocator(), .n = n, .b = .init(gpa) };
         defer m.b.deinit();
         try m.types();
+        try m.passes();
         try m.pins();
         try m.resistors();
         const nets = try m.wires();
@@ -96,7 +97,9 @@ pub const Design = struct {
     /// Writes the nets that were driven low and high at once, a line each,
     /// with the first time it was so and by whom.
     pub fn tellConflicts(d: *const Design, out: *std.Io.Writer) std.Io.Writer.Error!void {
-        for (d.netlist.nets, d.nets) |x, net| if (d.sim.conflictOn(net.output)) |c| {
+        for (d.netlist.nets, d.nets, 0..) |x, net, i| if (d.sim.conflictOn(net.output)) |c| {
+            // Of nets that are joined, one speaks for all.
+            if (d.owners[@backingInt(net.output)].net != i) continue;
             try out.print("{s}: in quantum {d}, ", .{ x.name, c.when });
             try d.tellOwner(c.low, out);
             try out.writeAll(" drives it low and ");
@@ -128,6 +131,11 @@ const Maker = struct {
     /// By the netlist's index, both.
     made: []Made = &.{},
     drafts: []Draft = &.{},
+    /// The first of the nets it is joined with, itself mostly. A draft is
+    /// used only of those that are the first.
+    firsts: []u32 = &.{},
+    /// By the same: the first supply among those joined.
+    supplies: []?u32 = &.{},
     owners: std.ArrayList(Design.Owner) = .empty,
     problems: std.ArrayList(netlist.Problem) = .empty,
     /// What the netlist has the world outside do.
@@ -184,6 +192,8 @@ const Maker = struct {
             switch (t.body) {
                 .gate => |kind| try m.addGate(p, kind, usual, made),
                 .chip => |chip| try m.addChip(p, chip, usual, made),
+                .passive => if (p.rise != null or p.fall != null or p.start != null)
+                    try m.problem(p.name, "{s} is a {s}, which has neither delay nor level of its own", .{ p.name, name }),
             }
             try m.owners.appendNTimes(m.a, .{ .part = .{ .index = @intCast(i) } }, m.b.outputs.items.len - m.owners.items.len);
         }
@@ -240,10 +250,60 @@ const Maker = struct {
         return 1;
     }
 
+    /// Which nets are one, by the pins that pass.
+    fn passes(m: *Maker) Allocator.Error!void {
+        m.firsts = try m.a.alloc(u32, m.n.nets.len);
+        for (m.firsts, 0..) |*f, i| f.* = @intCast(i);
+        // By part and conductor, a net that is on it.
+        var on: std.AutoHashMapUnmanaged(struct { u32, u8 }, u32) = .empty;
+        for (m.n.nets, 0..) |net, i| for (net.pins) |pin| {
+            const t = m.made[pin.part].type orelse continue;
+            const p = t.pins[t.find(pin.name) orelse continue];
+            if (p.role != .pass) continue;
+            const e = try on.getOrPut(m.a, .{ pin.part, p.conductor });
+            if (!e.found_existing) {
+                e.value_ptr.* = @intCast(i);
+                continue;
+            }
+            const a = m.first(e.value_ptr.*);
+            const b = m.first(@intCast(i));
+            m.firsts[@max(a, b)] = @min(a, b);
+        };
+        m.supplies = try m.a.alloc(?u32, m.n.nets.len);
+        @memset(m.supplies, null);
+        for (m.n.nets, 0..) |net, i| {
+            m.firsts[i] = m.first(@intCast(i));
+            const volts = (net.supply orelse continue).si() catch continue;
+            const held = &m.supplies[m.firsts[i]];
+            const other = held.* orelse {
+                held.* = @intCast(i);
+                continue;
+            };
+            if (volts != m.n.nets[other].supply.?.si() catch continue)
+                try m.problem(net.name, "{s} is joined to {s}, a supply of another voltage", .{ net.name, m.n.nets[other].name });
+        }
+    }
+
+    fn first(m: *const Maker, net: u32) u32 {
+        var i = net;
+        while (m.firsts[i] != i) {
+            m.firsts[i] = m.firsts[m.firsts[i]];
+            i = m.firsts[i];
+        }
+        return i;
+    }
+
+    /// The supply a net is or is joined to.
+    fn supplyOf(m: *const Maker, net: usize) ?*const netlist.Net {
+        return &m.n.nets[m.supplies[m.firsts[net]] orelse return null];
+    }
+
     fn pins(m: *Maker) Allocator.Error!void {
         m.drafts = try m.a.alloc(Draft, m.n.nets.len);
         @memset(m.drafts, .{});
-        for (m.n.nets, m.drafts, 0..) |net, *d, i| for (net.pins) |pin| {
+        for (m.n.nets, 0..) |net, i| for (net.pins) |pin| {
+            const d = &m.drafts[m.firsts[i]];
+            const supply = m.supplyOf(i);
             const made = &m.made[pin.part];
             const part = m.n.parts[pin.part];
             if (part.kind != .ic) {
@@ -266,8 +326,9 @@ const Maker = struct {
             for (t.pins[0..k]) |x| nth += @intFromBool(x.role == role);
             switch (role) {
                 .in => for (made.in[nth]) |x| if (x) |to| try d.inputs.append(m.a, to),
-                .out => if (net.supply != null) {
-                    try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, net.name });
+                .pass => {},
+                .out => if (supply) |s| {
+                    try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, s.name });
                 } else {
                     try d.drivers.append(m.a, made.out[nth]);
                     const owner = &m.owners.items[@backingInt(made.out[nth])].part;
@@ -276,7 +337,7 @@ const Maker = struct {
                 },
                 .vcc, .gnd => {
                     const wanted: Level = if (role == .vcc) .high else .low;
-                    if (net.supply == null or supplyLevel(&net) != wanted)
+                    if (supply == null or supplyLevel(supply.?) != wanted)
                         try m.problem(pin.name, "{s}.{s} is {s}, and {s} no such supply", .{ part.name, pin.name, t.pins[k].names[0], net.name });
                 },
             }
@@ -300,15 +361,17 @@ const Maker = struct {
                 made.ends[0] orelse continue,
                 made.ends[1] orelse continue,
             };
-            const supplies: [2]bool = .{ m.n.nets[ends[0]].supply != null, m.n.nets[ends[1]].supply != null };
-            if (supplies[0] and supplies[1]) continue;
-            if (!supplies[0] and !supplies[1]) {
+            // Bridged, it does nothing.
+            if (m.firsts[ends[0]] == m.firsts[ends[1]]) continue;
+            const supplies: [2]?*const netlist.Net = .{ m.supplyOf(ends[0]), m.supplyOf(ends[1]) };
+            if (supplies[0] != null and supplies[1] != null) continue;
+            if (supplies[0] == null and supplies[1] == null) {
                 try m.problem(p.name, "{s} is between two nets and no supply, which means nothing to logical nets", .{p.name});
                 continue;
             }
-            const from: usize = if (supplies[0]) 0 else 1;
-            const d = &m.drafts[ends[1 - from]];
-            switch (supplyLevel(&m.n.nets[ends[from]])) {
+            const from: usize = if (supplies[0] != null) 0 else 1;
+            const d = &m.drafts[m.firsts[ends[1 - from]]];
+            switch (supplyLevel(supplies[from].?)) {
                 .high => d.up = true,
                 .low => d.down = true,
                 else => try m.problem(p.name, "{s} pulls to less than 0 V, which means nothing to logical nets", .{p.name}),
@@ -323,36 +386,48 @@ const Maker = struct {
 
     fn wires(m: *Maker) Allocator.Error![]const Design.Net {
         const nets = try m.a.alloc(Design.Net, m.n.nets.len);
-        for (m.n.nets, nets, m.drafts, 0..) |*net, *out, *d, i| {
-            const held = net.supply != null;
-            var port: ?sim.Output = null;
-            if (held or net.port == .in) {
+        for (m.n.nets, nets, 0..) |*net, *out, i| {
+            const d = &m.drafts[m.firsts[i]];
+            const supply = m.supplyOf(i);
+            out.port = null;
+            if (supply == net or supply == null and net.port == .in) {
                 const node = m.b.add(sim.kinds.port, .same(1)) catch |e| return only(e);
                 try m.owners.append(m.a, .{ .net = @intCast(i) });
-                port = node.out(0);
-                if (held) m.b.start(port.?, supplyLevel(net)) else try m.drive(port.?, net.drive);
-                try d.drivers.append(m.a, port.?);
+                const port = node.out(0);
+                if (supply != null) m.b.start(port, supplyLevel(net)) else {
+                    try m.drive(port, net.drive);
+                    out.port = port;
+                }
+                try d.drivers.append(m.a, port);
             }
             switch (net.pull) {
                 .up => d.up = true,
                 .down => d.down = true,
                 .none => {},
             }
-            if (held and net.pull != .none) try m.problem(net.name, "{s} is a supply, and not pulled", .{net.name});
-            if (held and net.port == .in) try m.problem(net.name, "{s} is a supply, and not driven from outside", .{net.name});
-            if (held and supplyLevel(net) == .unknown and d.inputs.items.len > 0) try m.problem(net.name, "{s} is less than 0 V, which means nothing to logical inputs", .{net.name});
-            if (!held and d.up and d.down) try m.problem(net.name, "{s} is pulled up and down: a logical net is unknown then while nothing drives it", .{net.name});
+            if (supply) |s| {
+                const what = if (net.supply != null) "a supply" else try std.fmt.allocPrint(m.a, "joined to the supply {s}", .{s.name});
+                if (net.pull != .none) try m.problem(net.name, "{s} is {s}, and not pulled", .{ net.name, what });
+                if (net.port == .in) try m.problem(net.name, "{s} is {s}, and not driven from outside", .{ net.name, what });
+            }
+        }
+        for (m.n.nets, nets, m.drafts, 0..) |*net, *out, *d, i| {
+            if (m.firsts[i] != i) continue;
+            const supply = m.supplyOf(i);
+            if (supply) |s| {
+                if (supplyLevel(s) == .unknown and d.inputs.items.len > 0) try m.problem(s.name, "{s} is less than 0 V, which means nothing to logical inputs", .{s.name});
+            } else if (d.up and d.down) try m.problem(net.name, "{s} is pulled up and down: a logical net is unknown then while nothing drives it", .{net.name});
             if (d.drivers.items.len == 0 and d.inputs.items.len > 0 and d.pull() == .none) try m.problem(net.name, "nothing drives {s}", .{net.name});
 
-            if (d.drivers.items.len == 1 and (held or d.pull() == .none)) {
+            if (d.drivers.items.len == 1 and (supply != null or d.pull() == .none)) {
                 out.output = d.drivers.items[0];
             } else {
                 out.output = m.b.join(d.drivers.items, d.pull()) catch |e| return only(e);
                 try m.owners.append(m.a, .{ .net = @intCast(i) });
             }
-            out.port = if (held) null else port;
             for (d.inputs.items) |to| m.b.connect(out.output, to, 0) catch |e| return only(e);
         }
+        for (nets, m.firsts) |*out, f| out.output = nets[f].output;
         return nets;
     }
 
@@ -386,12 +461,13 @@ const Maker = struct {
             try m.problem(name, "there is no net {s}, and no word of nets {s}0, {s}1 and so on", .{ name, name, name });
     }
 
-    /// Inputs, and the pins a chip is powered by, on no net at all.
+    /// Inputs, and the pins a chip is powered by, on no net at all. What
+    /// passes may lead to nothing.
     fn loose(m: *Maker) Allocator.Error!void {
         for (m.n.parts, m.made) |p, made| {
             const t = made.type orelse continue;
             for (t.pins, made.named) |pin, named| {
-                if (pin.role != .out and named == null) try m.problem(p.name, "{s}.{s} is on no net", .{ p.name, pin.names[0] });
+                if (pin.role != .out and pin.role != .pass and named == null) try m.problem(p.name, "{s}.{s} is on no net", .{ p.name, pin.names[0] });
             }
         }
     }

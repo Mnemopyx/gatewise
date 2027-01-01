@@ -18,6 +18,8 @@ pub const Type = struct {
         /// its output. How long it takes is the design's to say.
         gate: sim.Kind,
         chip: Chip,
+        /// Only joins the nets on its pins that pass.
+        passive,
     },
 
     /// It in a logic family, which adds how long it takes.
@@ -71,8 +73,12 @@ pub const Pin = struct {
     /// Of one with pins through the board; 0 where there is none.
     number: u8 = 0,
     role: Role,
+    /// Of a pin that passes: all with the same number, not 0, are one piece
+    /// of metal, and the nets on them one net.
+    conductor: u8 = 0,
 
-    pub const Role = enum { in, out, vcc, gnd };
+    /// `pass` neither drives nor reads. Any type may have such pins.
+    pub const Role = enum { in, out, vcc, gnd, pass };
 };
 
 pub const Chip = struct {
@@ -97,6 +103,8 @@ pub const all: []const Type = @import("gates.zig").all ++ [_]Type{
     @import("counter_161.zig").hc,
     @import("register_574.zig").any,
     @import("register_574.zig").hc,
+    @import("passive.zig").link,
+    @import("passive.zig").shunt,
 };
 
 pub fn find(name: []const u8) ?*const Type {

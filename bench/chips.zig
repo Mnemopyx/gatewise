@@ -62,6 +62,7 @@ pub fn changes(seed: u64, gpa: std.mem.Allocator, out: *std.Io.Writer) !void {
         .out => try text.writer.print("net P{d} out U1.{d}\n", .{ p.number, p.number }),
         .vcc => try text.writer.print("net VCC U1.{d}\n", .{p.number}),
         .gnd => try text.writer.print("net GND U1.{d}\n", .{p.number}),
+        .pass => {},
     };
     var n = try gatewise.netlist.read(gpa, text.written());
     defer n.deinit();

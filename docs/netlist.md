@@ -99,6 +99,15 @@ These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so doe
 
 `74x161` is the counter in no logic family yet, and `74HC161` the same in one. Without a family all its delays are that of the design, or its own `delay=`. In a family they are the typical ones of its data sheet, at 4.5 V, 25 °C and 50 pF, and it has no properties. A chip's `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
 
+## What only joins nets
+
+| Type | Pins |
+|---|---|
+| `link` | `A`, `B`: a wire link, or a jumper that is in place |
+| `shunt8` | `A1` … `A8`, `B1` … `B8`, across from each other in a 16-pin DIP |
+
+The nets on both sides of such a pass-through are one net under two names: what drives, pulls or supplies the one does so for the other, with no delay between. A pin that leads to nothing is no mistake.
+
 ## Mistakes
 
 Mistakes do not stop the reader: each is told with its line and column, and the rest is read.

@@ -292,7 +292,7 @@ test "problems" {
 }
 
 test "damaged netlists are made and run without harm" {
-    const sound = "show BUS E\ndrive E1 0 1@9ns x@20ns z@3us\nR2 1k\nL1 latch start=1\nnet Z pull=up L1.Q R2.2\nnet M G1.B L1.D L1.G\n" ++ bus;
+    const sound = "J1 link\nnet J J1.A\nnet K J1.B pull=up\nshow BUS E\ndrive E1 0 1@9ns x@20ns z@3us\nR2 1k\nL1 latch start=1\nnet Z pull=up L1.Q R2.2\nnet M G1.B L1.D L1.G\n" ++ bus;
     var prng: std.Random.DefaultPrng = .init(1);
     const r = prng.random();
     for (0..3000) |_| {
@@ -423,10 +423,86 @@ test "a chip without a family takes the design's delays, and is otherwise the sa
     try expectEqualStrings("U1 is a chip, and takes the same time to rise and to fall: delay=", l.d.problems[1].text);
 }
 
+test "nets joined by pins that pass are one net" {
+    // Power, a bus with a pull-up behind it, and a clock through a shunt and
+    // a link; the pull-up's own supply is behind the link too.
+    var l: Loaded = try .init(gpa,
+        \\supply P 5V
+        \\supply G 0V
+        \\S1 shunt8
+        \\J1 link
+        \\T1 tristate delay=5ns
+        \\T2 tristate delay=5ns
+        \\N1 inverter delay=5ns
+        \\U1 74x138 delay=10ns
+        \\R1 4.7k
+        \\net BUS  T1.Y S1.A1 R1.1
+        \\net BUS2 S1.B1 T2.Y N1.A J1.1
+        \\net BUS3 J1.2
+        \\net N out N1.Y
+        \\net D1 in T1.A
+        \\net E1 in T1.EN
+        \\net D2 in T2.A
+        \\net E2 in T2.EN
+        \\net P  S1.A2
+        \\net P2 S1.15 U1.VCC U1.G1 R1.2
+        \\net G  S1.A3
+        \\net G2 S1.B3 U1.GND U1.A U1.B U1.C U1.G2A U1.G2B
+        \\net Y0 out U1.Y0
+        \\net LOOSE S1.A4
+        \\drive D1 0
+        \\drive D2 1
+        \\drive E1 0 1@100ns 0@200ns 1@300ns
+        \\drive E2 0 1@300ns
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    // All change in the quantum T1 does, and N 5 ns later.
+    for ([_]struct { []const u8, u64, sim.Level }{
+        // Let go by both, and held by the pull-up.
+        .{ "BUS", 50_000, .high },
+        .{ "BUS3", 50_000, .high },
+        .{ "BUS", 104_999, .high },
+        .{ "BUS", 105_000, .low },
+        .{ "BUS2", 105_000, .low },
+        .{ "BUS3", 105_000, .low },
+        .{ "N", 109_999, .low },
+        .{ "N", 110_000, .high },
+        .{ "Y0", 110_000, .low },
+        .{ "BUS3", 205_000, .high },
+        .{ "LOOSE", 205_000, .none },
+        .{ "BUS", 305_000, .unknown },
+    }) |x| try expectEqual(x[2], try l.at(x[0], x[1]));
+    try l.expectConflicts("BUS: in quantum 305000, T1.Y drives it low and T2.Y high\n");
+}
+
+test "supplies joined with what they should not be" {
+    var l: Loaded = try .init(gpa,
+        \\supply P 5V
+        \\supply G 0V
+        \\supply P2 5V
+        \\S1 shunt8 delay=1ns
+        \\G1 inverter
+        \\net P  S1.A1 S1.A2 S1.A3
+        \\net G  S1.B1
+        \\net P2 S1.B2
+        \\net Y  S1.B3 G1.Y pull=up
+        \\net A in G1.A
+    );
+    defer l.deinit();
+    try l.expectProblems(
+        \\2:8: G is joined to P, a supply of another voltage
+        \\4:1: S1 is a shunt8, which has neither delay nor level of its own
+        \\9:5: Y is joined to the supply P, and not pulled
+        \\9:17: G1.Y is an output, and P a supply
+        \\
+    );
+}
+
 test "out of memory anywhere leaves nothing behind" {
     try std.testing.checkAllAllocationFailures(gpa, struct {
         fn run(a: std.mem.Allocator) !void {
-            var l: Loaded = try .init(a, bus);
+            var l: Loaded = try .init(a, "J1 link\nnet J J1.A\nnet K J1.B pull=up\n" ++ bus);
             defer l.deinit();
             try l.set("E1", .high, 1);
             try l.d.sim.run(100);
