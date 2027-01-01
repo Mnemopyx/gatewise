@@ -176,7 +176,7 @@ Built in `src/design`: the classes, a document of them changed in transactions, 
 |---|---|---|
 | `Element` | | a name; an identity that outlives renaming and saving |
 | `Component` | `Element` | its type, and the block it is in |
-| `Gate`, `Chip` | `Component` | a gate its delays and level at first; a chip its type's |
+| `Gate`, `Chip` | `Component` | a gate its delays and level at first; a chip a delay while it is in no family, and then its family's |
 | `Block` | `Component` | what is inside it, such as a latch made of gates |
 | `Net` | `Element` | its supply, pull, wire length, and what drives it from outside |
 | `Pin` | | its component, which of its pins it is, by ID, and the net it is on |
@@ -189,7 +189,10 @@ Built in `src/design`: the classes, a document of them changed in transactions, 
 - **A pin has an ID that stays** (**decided 2027-01-01**), besides its number and its names.
   - *The type gives it,* in `src/parts`, once and for good. Names may be added or corrected, and the number is the package's: the same chip in another package may have it elsewhere. Neither touches a design that has the ID.
   - *Names and numbers are for finding it,* when a netlist is read or someone types one. The name it was last called by is kept to show.
-  - *Types that may stand in for each other give like pins the same ID.* A `nand2` changed for a `nor3` keeps its nets, as would a 74HC161 changed for a 74LS161.
+  - *It is inherited, and never repeated.* **Decided (2027-01-01):** a component defined without a logic family is the prototype of its specializations in each family. The 161 is defined once, as `74x161`, with its pins and what it does; `74HC161` inherits both and adds how long it takes. So there is one CLK of the 161, and not one in each family with the same number.
+  - *A part may change its type and keep its nets* where both types have their pins from one definition (`Type.sharesPins`): when a family is chosen, or another. Two equal IDs of different definitions mean nothing to each other.
+  - *Gates are the same,* as proposed: one definition of `Y` and `A` to `H`, of which each gate has the first few. A `nand2` changed for a `nor3` keeps its nets.
+  - *Proposed for later:* a family adds the stages at its pins as it adds its times; a chip's units, such as the four gates of a 74x00, inherit from the gate; and a block made by the designer may be a prototype too.
   - *Proposed for blocks:* the block gives its pins their IDs as they are made, and does not use one again. They hold through a renaming, and tell which pin of the function is which net among the gates when it is made transparent.
 - **Looks are attached, and not part of what they are attached to.** `Shown` refers to the element; the element does not know of it, and the reverse index finds all there are. So an element may be drawn on several sheets or on none, a design read from a netlist has no looks until it is drawn, and a change of looks alone never touches the simulation.
 - **A chip may have several places on one sheet,** as the four gates of a 74HC00 are drawn apart. A net has no one place, but lines and labels.

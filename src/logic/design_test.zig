@@ -228,7 +228,7 @@ test "every gate by its name" {
         defer text.deinit();
         try text.writer.print("G1 {s}\nnet Y G1.Y\n", .{g.name});
         const inputs = g.count(.in);
-        for (g.pins[0..inputs]) |p| try text.writer.print("net {s}1 in G1.{s}\n", .{ p.names[0], p.names[0] });
+        for (g.pins) |p| if (p.role == .in) try text.writer.print("net {s}1 in G1.{s}\n", .{ p.names[0], p.names[0] });
         const op = g.name[0 .. g.name.len - 1];
         const inverts = op[0] == 'n' or op[0] == 'x' and op[1] == 'n';
         var l: Loaded = try .init(gpa, text.written());
@@ -278,7 +278,7 @@ test "problems" {
         \\11:1: R4 pulls to less than 0 V, which means nothing to logical nets
         \\12:17: G3.Y is an output, and VCC a supply
         \\15:5: A is pulled up and down: a logical net is unknown then while nothing drives it
-        \\16:17: a nand2 has the pins A, B and Y
+        \\16:17: a nand2 has the pins Y, A and B
         \\16:27: R3 has the pins 1 and 2
         \\17:5: nothing drives C
         \\
@@ -385,7 +385,7 @@ test "pins of a chip, by either name and by number" {
     );
     defer l.deinit();
     try l.expectProblems(
-        \\4:1: U2 is a chip: its delays are those of its type, and it has no start=
+        \\4:1: U2 is a 74HC138, whose delays are those of its family
         \\4:1: U2.C is on no net
         \\6:12: U2.GND is GND, and N no such supply
         \\8:21: U2.A is the same pin as U2.A0, which is on a net already
@@ -395,6 +395,32 @@ test "pins of a chip, by either name and by number" {
     var coarse: Loaded = try .init(gpa, "quantum 1us\nsupply V 5V\nsupply G 0V\nU1 74HC138\nnet V U1.VCC U1.G1\nnet G U1.GND U1.A U1.B U1.C U1.G2A U1.G2B\n");
     defer coarse.deinit();
     try coarse.expectProblems("4:4: the quantum does not suit a 74HC138, whose delays are some 18 ns\n");
+}
+
+test "a chip without a family takes the design's delays, and is otherwise the same" {
+    const text =
+        \\delay 5ns
+        \\supply V 5V
+        \\supply G 0V
+        \\U1 {s}
+        \\net V U1.VCC U1.G1
+        \\net G U1.GND U1.B U1.C U1.G2A U1.G2B
+        \\net A in U1.A
+        \\net Y1 out U1.Y1
+        \\drive A 0 1@100ns
+    ;
+    inline for (.{ .{ "74x138", 5 }, .{ "74x138 delay=7ns", 7 }, .{ "74HC138", 18 } }) |x| {
+        var l: Loaded = try .init(gpa, std.fmt.comptimePrint(text, .{x[0]}));
+        defer l.deinit();
+        try l.expectProblems("");
+        try expectEqual(sim.Level.high, try l.at("Y1", 100_000 + x[1] * 1000 - 1));
+        try expectEqual(sim.Level.low, try l.at("Y1", 100_000 + x[1] * 1000));
+    }
+    var l: Loaded = try .init(gpa, "supply V 5V\nU1 74x574 rise=3ns start=1\n");
+    defer l.deinit();
+    try std.testing.expect(l.d.problems.len >= 2);
+    try expectEqualStrings("U1 is a chip, and has no start=", l.d.problems[0].text);
+    try expectEqualStrings("U1 is a chip, and takes the same time to rise and to fall: delay=", l.d.problems[1].text);
 }
 
 test "out of memory anywhere leaves nothing behind" {

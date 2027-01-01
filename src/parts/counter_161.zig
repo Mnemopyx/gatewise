@@ -7,18 +7,15 @@ const root = @import("root.zig");
 const Sim = sim.Sim;
 const Level = sim.Level;
 
-/// SN74HC161, TI SCLS297D, switching characteristics.
-pub const hc: root.Type = .{
-    .name = "74HC161",
+/// In no logic family.
+pub const any: root.Type = .{
+    .name = "74x161",
     .pins = &pins,
-    .body = .{
-        .chip = .{
-            // CLK to Q, CLR to Q, CLK to RCO, CLR to RCO, ENT to RCO.
-            .delays = &.{ 25, 21, 24, 22, 17 },
-            .build = build,
-        },
-    },
+    .body = .{ .chip = .{ .ways = &.{ "CLK to Q", "CLR to Q", "CLK to RCO", "CLR to RCO", "ENT to RCO" }, .build = build } },
 };
+
+/// SN74HC161, TI SCLS297D, switching characteristics.
+pub const hc = any.in("74HC161", &.{ 25, 21, 24, 22, 17 });
 
 const pins = [_]root.Pin{
     .{ .id = 1, .names = &.{ "CLR", "MR" }, .number = 1, .role = .in },

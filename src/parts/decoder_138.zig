@@ -7,18 +7,15 @@ const root = @import("root.zig");
 const Sim = sim.Sim;
 const Level = sim.Level;
 
-/// SN74HC138, TI SCLS107G, 6.9.
-pub const hc: root.Type = .{
-    .name = "74HC138",
+/// In no logic family.
+pub const any: root.Type = .{
+    .name = "74x138",
     .pins = &pins,
-    .body = .{
-        .chip = .{
-            // From the address or an enable to any output: both 18.
-            .delays = &.{18},
-            .build = build,
-        },
-    },
+    .body = .{ .chip = .{ .ways = &.{"address or enable to Y"}, .build = build } },
 };
+
+/// SN74HC138, TI SCLS107G, 6.9.
+pub const hc = any.in("74HC138", &.{18});
 
 const pins = [_]root.Pin{
     .{ .id = 1, .names = &.{ "A", "A0" }, .number = 1, .role = .in },

@@ -8,6 +8,10 @@ const sim = @import("sim");
 pub const Type = struct {
     /// "nand2", "74HC161".
     name: []const u8,
+    /// The same part with no logic family, which this one is a
+    /// specialization of: "74x161" for "74HC161". Its pins, with their IDs,
+    /// and what it does are inherited, and defined there only.
+    prototype: ?*const Type = null,
     pins: []const Pin,
     body: union(enum) {
         /// One node, its pins in the order of the kind's inputs and then
@@ -15,6 +19,22 @@ pub const Type = struct {
         gate: sim.Kind,
         chip: Chip,
     },
+
+    /// It in a logic family, which adds how long it takes.
+    pub fn in(comptime t: *const Type, name: []const u8, delays: *const [t.body.chip.ways.len]f64) Type {
+        var x = t.*;
+        x.name = name;
+        x.prototype = t;
+        x.body.chip.delays = delays;
+        return x;
+    }
+
+    /// Whether the two have their pins from one definition. Only then does
+    /// an ID mean the same in both, and a part may change from one type to
+    /// the other and keep its nets.
+    pub fn sharesPins(t: *const Type, other: *const Type) bool {
+        return t.pins.ptr == other.pins.ptr;
+    }
 
     /// Index in `pins` of the one with that name or number.
     pub fn find(t: *const Type, name: []const u8) ?usize {
@@ -41,9 +61,9 @@ pub const Type = struct {
 
 pub const Pin = struct {
     /// What a design keeps of it. Given once and for good: never changed,
-    /// nor given to another pin of the type, whatever becomes of its names
-    /// and number. Not 0. Its value means nothing. Types that may stand in
-    /// for each other give the same to pins that do the same.
+    /// nor given to another pin of the definition, whatever becomes of its
+    /// names and number. Not 0. Its value means nothing. Other types have it
+    /// by inheriting the pin (`Type.sharesPins`), not by repeating it.
     id: u16,
     /// Makers call the same pin by different names.
     names: []const []const u8,
@@ -56,10 +76,13 @@ pub const Pin = struct {
 };
 
 pub const Chip = struct {
-    /// How long it takes from pin to pin, in ns, in the order `build` has
-    /// them: typical at 4.5 V, 25 °C and 50 pF.
-    delays: []const f64,
-    /// Adds its nodes. `delays` are in quanta; `in` and `out` are to be
+    /// From where to where it takes a time of its own: "CLK to Q".
+    ways: []const []const u8,
+    /// How long each of `ways` takes in this family, in ns: typical at
+    /// 4.5 V, 25 °C and 50 pF. Null where there is no family: then it is the
+    /// design's to say, one for all.
+    delays: ?[]const f64 = null,
+    /// Adds its nodes. `delays` are those of `ways`, in quanta; `in` and `out` are to be
     /// given what stands behind those pins, in the order of `Type.pins`.
     build: *const fn (b: *sim.Builder, delays: []const u32, in: []Behind, out: []sim.Output) sim.Builder.Error!void,
 };
@@ -68,8 +91,11 @@ pub const Chip = struct {
 pub const Behind = [2]?sim.Input;
 
 pub const all: []const Type = @import("gates.zig").all ++ [_]Type{
+    @import("decoder_138.zig").any,
     @import("decoder_138.zig").hc,
+    @import("counter_161.zig").any,
     @import("counter_161.zig").hc,
+    @import("register_574.zig").any,
     @import("register_574.zig").hc,
 };
 

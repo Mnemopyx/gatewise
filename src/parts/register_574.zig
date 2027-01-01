@@ -7,18 +7,15 @@ const Sim = sim.Sim;
 const Pins = sim.Pins;
 const Level = sim.Level;
 
-/// SN74HC574, TI SCLS148H, 5.6, with 50 pF.
-pub const hc: root.Type = .{
-    .name = "74HC574",
+/// In no logic family.
+pub const any: root.Type = .{
+    .name = "74x574",
     .pins = &pins,
-    .body = .{
-        .chip = .{
-            // CLK to Q, OE to driven, OE to let go.
-            .delays = &.{ 28, 26, 24 },
-            .build = build,
-        },
-    },
+    .body = .{ .chip = .{ .ways = &.{ "CLK to Q", "OE to driven", "OE to let go" }, .build = build } },
 };
+
+/// SN74HC574, TI SCLS148H, 5.6, with 50 pF.
+pub const hc = any.in("74HC574", &.{ 28, 26, 24 });
 
 const pins = [_]root.Pin{
     .{ .id = 1, .names = &.{"OE"}, .number = 1, .role = .in },

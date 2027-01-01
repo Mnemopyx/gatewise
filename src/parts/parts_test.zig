@@ -25,8 +25,8 @@ const Bench = struct {
         var out: [20]sim.Output = undefined;
         var delays: [8]u32 = undefined;
         const chip = t.body.chip;
-        for (chip.delays, 0..) |ns, i| delays[i] = @intFromFloat(ns);
-        try chip.build(&b, delays[0..chip.delays.len], in[0..t.count(.in)], out[0..t.count(.out)]);
+        for (chip.delays.?, 0..) |ns, i| delays[i] = @intFromFloat(ns);
+        try chip.build(&b, delays[0..chip.ways.len], in[0..t.count(.in)], out[0..t.count(.out)]);
         var at: [20]?sim.Output = @splat(null);
         var i: usize = 0;
         var o: usize = 0;
@@ -72,10 +72,25 @@ test "an ID is one pin, and not its number" {
     const t = root.find("74HC138").?;
     try expectEqual(t.find("15"), t.byId(7));
     try expectEqual(t.find("Y0"), t.byId(7));
-    // A gate given more inputs, or another function.
-    const from = root.find("nand2").?;
-    const to = root.find("nor3").?;
-    for (from.pins) |p| try std.testing.expectEqualStrings(p.names[0], to.pins[to.byId(p.id).?].names[0]);
+}
+
+test "pins are inherited, not repeated" {
+    for (root.all) |*t| if (t.body == .chip) {
+        const made = t.body.chip;
+        const p = t.prototype orelse {
+            try expectEqual(null, made.delays);
+            continue;
+        };
+        try expectEqual(p.pins, t.pins);
+        try std.testing.expect(t.sharesPins(p));
+        try expectEqual(p.body.chip.build, made.build);
+        try expectEqual(made.ways.len, made.delays.?.len);
+    };
+    // A gate given more inputs and another function.
+    try std.testing.expect(root.find("nand2").?.sharesPins(root.find("nor3").?));
+    // The same IDs, but of other pins.
+    try std.testing.expect(!root.find("latch").?.sharesPins(root.find("flipflop").?));
+    try std.testing.expect(!root.find("74HC138").?.sharesPins(root.find("74HC161").?));
 }
 
 test "138: every row of its table" {

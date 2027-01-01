@@ -31,8 +31,11 @@ pub const Gate = struct {
 
 pub const Chip = struct {
     pub const _class = .{ .extends = Component };
-    /// "74HC161", whether or not there is such a type.
+    /// "74HC161", or "74x161" while no logic family is chosen, whether or
+    /// not there is such a type.
     type: []const u8 = "",
+    /// Of one without a family, which has none of its own.
+    delay: ?Quantity = null,
 };
 
 pub const Resistor = struct {

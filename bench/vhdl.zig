@@ -63,8 +63,9 @@ pub fn write(gpa: std.mem.Allocator, n: *const Netlist, entity: []const u8, stim
             continue;
         }
         const ps = @round(try p.rise.?.value.si() * 1e12);
-        const in = pins[0 .. pins.len - 1];
-        const y = n.nets[pins[pins.len - 1].?].name;
+        // Gates have their output first.
+        const in = pins[1..];
+        const y = n.nets[pins[0].?].name;
         if (std.mem.eql(u8, t.name, "tristate")) {
             const en = n.nets[in[1].?].name;
             try out.print("{s} <= transport {s} after {d} ps when {s} = '1' else 'Z' after {d} ps when {s} = '0' else 'U' after {d} ps;\n", .{ y, n.nets[in[0].?].name, ps, en, ps, en, ps });

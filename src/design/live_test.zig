@@ -58,7 +58,8 @@ test "a change reaches every drawing of a part and its net, and only what is in 
     try expectEqual(2, l.looks.items.len);
     const gate = l.showsOf(find(&l, near));
     try expectEqual(1, gate.len);
-    try expectEqual(parts.find("inverter").?.pins[1].id, gate[0].pin);
+    const t = parts.find("inverter").?;
+    try expectEqual(t.find("Y"), t.byId(gate[0].pin));
     try running.sim.run(10_999);
     try expect(!l.changed());
     try expectEqual(sim.Level.high, l.level(&gate[0]));

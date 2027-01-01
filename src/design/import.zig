@@ -69,6 +69,7 @@ fn component(d: *Document, p: *const netlist.Part) Document.Error!Obj {
             if (!gate) {
                 const o = try d.add(classes.Chip);
                 try d.set(o, classes.Chip, "type", try d.keep(u8, name));
+                if (p.rise orelse p.fall) |x| try d.set(o, classes.Chip, "delay", @as(?netlist.Quantity, x.value));
                 return o;
             }
             const o = try d.add(classes.Gate);

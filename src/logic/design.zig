@@ -183,7 +183,7 @@ const Maker = struct {
             @memset(made.named, null);
             switch (t.body) {
                 .gate => |kind| try m.addGate(p, kind, usual, made),
-                .chip => |chip| try m.addChip(p, chip, made),
+                .chip => |chip| try m.addChip(p, chip, usual, made),
             }
             try m.owners.appendNTimes(m.a, .{ .part = .{ .index = @intCast(i) } }, m.b.outputs.items.len - m.owners.items.len);
         }
@@ -192,24 +192,35 @@ const Maker = struct {
     fn addGate(m: *Maker, p: netlist.Part, kind: sim.Kind, usual: u32, made: *Made) Allocator.Error!void {
         const rise = if (p.rise) |r| try m.quanta(r) else usual;
         // A delay= is both, and is told once.
-        const both = p.rise != null and p.fall != null and p.rise.?.word.ptr == p.fall.?.word.ptr;
-        const fall = if (both) rise else if (p.fall) |f| try m.quanta(f) else usual;
+        const fall = if (p.rise != null and sameBoth(p)) rise else if (p.fall) |f| try m.quanta(f) else usual;
         const node = m.b.add(kind, .{ .rise = rise, .fall = fall }) catch |e| return only(e);
         if (p.start) |l| m.b.start(node.out(0), .of(l));
         for (made.in, 0..) |*x, i| x.* = .{ node.in(@intCast(i)), null };
         made.out[0] = node.out(0);
     }
 
-    fn addChip(m: *Maker, p: netlist.Part, c: parts.Chip, made: *Made) Allocator.Error!void {
-        if (p.rise != null or p.fall != null or p.start != null)
-            try m.problem(p.name, "{s} is a chip: its delays are those of its type, and it has no start=", .{p.name});
-        const delays = try m.a.alloc(u32, c.delays.len);
-        var fits = true;
-        for (c.delays, delays) |ns, *d| {
-            d.* = m.count(ns * 1e-9) orelse 1;
-            if (m.count(ns * 1e-9) == null) fits = false;
+    /// Whether it has a delay= or nothing, and not a rise= or a fall=.
+    fn sameBoth(p: netlist.Part) bool {
+        const rise = p.rise orelse return p.fall == null;
+        return if (p.fall) |fall| rise.word.ptr == fall.word.ptr else false;
+    }
+
+    fn addChip(m: *Maker, p: netlist.Part, c: parts.Chip, usual: u32, made: *Made) Allocator.Error!void {
+        const delays = try m.a.alloc(u32, c.ways.len);
+        if (p.start != null) try m.problem(p.name, "{s} is a chip, and has no start=", .{p.name});
+        if (c.delays) |typical| {
+            if (p.rise != null or p.fall != null)
+                try m.problem(p.name, "{s} is a {s}, whose delays are those of its family", .{ p.name, p.kind.ic });
+            var fits = true;
+            for (typical, delays) |ns, *d| {
+                d.* = m.count(ns * 1e-9) orelse 1;
+                if (m.count(ns * 1e-9) == null) fits = false;
+            }
+            if (!fits) try m.problem(p.kind.ic, "the quantum does not suit a {s}, whose delays are some {d} ns", .{ p.kind.ic, typical[0] });
+        } else {
+            if (!sameBoth(p)) try m.problem(p.name, "{s} is a chip, and takes the same time to rise and to fall: delay=", .{p.name});
+            @memset(delays, if (p.rise orelse p.fall) |w| try m.quanta(w) else usual);
         }
-        if (!fits) try m.problem(p.kind.ic, "the quantum does not suit a {s}, whose delays are some {d} ns", .{ p.kind.ic, c.delays[0] });
         c.build(&m.b, delays, made.in, made.out) catch |e| return only(e);
     }
 

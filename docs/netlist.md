@@ -91,13 +91,13 @@ net C N3.Y N1.A
 
 | Type | Pins, in the order of their numbers |
 |---|---|
-| `74HC138` | `A` `B` `C` `G2A` `G2B` `G1` `Y7` `GND` `Y6` `Y5` `Y4` `Y3` `Y2` `Y1` `Y0` `VCC` |
-| `74HC161` | `CLR` `CLK` `A` `B` `C` `D` `ENP` `GND` `LOAD` `ENT` `QD` `QC` `QB` `QA` `RCO` `VCC` |
-| `74HC574` | `OE` `1D` … `8D` `GND` `CLK` `8Q` … `1Q` `VCC` |
+| `74x138`, `74HC138` | `A` `B` `C` `G2A` `G2B` `G1` `Y7` `GND` `Y6` `Y5` `Y4` `Y3` `Y2` `Y1` `Y0` `VCC` |
+| `74x161`, `74HC161` | `CLR` `CLK` `A` `B` `C` `D` `ENP` `GND` `LOAD` `ENT` `QD` `QC` `QB` `QA` `RCO` `VCC` |
+| `74x574`, `74HC574` | `OE` `1D` … `8D` `GND` `CLK` `8Q` … `1Q` `VCC` |
 
 These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so does the number. Inputs that act when low have no mark: `CLR`, `LOAD`, `OE`, `G2A`, `G2B`.
 
-A chip takes the typical delays of its data sheet at 4.5 V, 25 °C and 50 pF, and has no properties. Its `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
+`74x161` is the counter in no logic family yet, and `74HC161` the same in one. Without a family all its delays are that of the design, or its own `delay=`. In a family they are the typical ones of its data sheet, at 4.5 V, 25 °C and 50 pF, and it has no properties. A chip's `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
 
 ## Mistakes
 
