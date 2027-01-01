@@ -190,10 +190,34 @@ Proposed, and nothing of it is built:
 - **A chip may have several places on one sheet,** as the four gates of a 74HC00 are drawn apart. A net has no one place, but lines and labels.
 - **An attribute left out** is looked for in the style it is based on, then the sheet's, then the theme's. Attributes are fields with types (colour, line width, dash, fill, text size, hidden), and not names with values, so that a mistake is found and a property panel knows what to offer.
 - **What a simulation shows**, levels and changes, is drawn over the style and is not in it.
-- **Undo is Gatewise's.** A gom4z transaction says when a change is whole and what it changed, and has no way back, as decided there.
+- **Undo is not gom4z's.** A transaction there says when a change is whole and what it changed, and has no way back, as decided there. It is the first candidate for the toolkit below.
 - The netlist is a way in and out. What makes a simulation of a netlist now will make it of the objects.
 
 A trial with such classes (build, attach, find, save, read back) works in the browser: 93 KB compressed with all of gom4z it uses, and no imports.
+
+## Shared with Graven
+
+**Decided (2027-01-01).** The frameworks that Gatewise and Graven have in common are to be identified, and may be taken out into a toolkit for applications in Zig.
+
+A first list, from Graven 0.4.0. All of it is a proposal:
+
+| | Graven has | Gatewise has |
+|---|---|---|
+| Actions, key modes, keymaps | `apps/gui/actions.zig`, generic over the key, and `lib/keys` | a few keys in `app/view.zig` |
+| Undo | `lib/layout/history.zig`: a log of actions, replayed from a checkpoint; tied to its `Model` | nothing yet |
+| Fonts, shaping, outlines | `lib/font`, over HarfBuzz | `src/font`, over the same HarfBuzz, with outlines for the GPU and no C library |
+| Drawing list for the GPU | DVUI's | `src/draw`, WebGPU and WebGL2 |
+| Reactive interface elements | DVUI, to be replaced | to be written |
+| Views, splits, tabs, tiles | `lib/ui`, with no window behind it | nothing yet |
+| Colours as written and named | `lib/colour` | `draw.Color` |
+| Styles based on styles | in `lib/layout`, for text, strokes and fills | `Style` above |
+| Work off the event thread | `lib/jobs`, threads | pieces between frames, as a page has no threads |
+| Settings, system folders | `lib/config`, `lib/platform` | nothing yet |
+
+- **What is shared has two users first.** A piece is taken out when Gatewise needs it, and both then use the one piece. Nothing is designed for a third.
+- **It builds for the browser,** so what starts threads or reads files is a part of its own that a page leaves out.
+- **It depends on gom4z and on neither application.** gom4z stays what it is, a model of objects.
+- **Until then nothing here depends on Graven,** and what may be shared is a library of its own under `src/`, as it is now.
 
 ## Mapping gates to ICs
 
@@ -374,7 +398,7 @@ HarfRust was given no plan to use again, which would help its labels; HarfBuzz k
 
 ## Open
 
-- Where the interface library lives and under which licence, as Graven is to use it too; and how it draws natively.
+- The toolkit's name, and its licence, which Graven's libraries (LGPL) and Gatewise (AGPL) both have to be able to use; and how it draws natively.
 - How it does text input, the clipboard and screen readers, which HTML gives and a canvas does not.
 - The netlist's final form, and how it says blocks and mappings.
 - Whether swallowing short pulses is a modifier, as above, or part of the base.
