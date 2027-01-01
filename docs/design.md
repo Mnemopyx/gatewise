@@ -157,6 +157,13 @@ Proposed:
 
 Trial of 2027-01-01, with Castle's files as they are: a root file of our own beside a copy of `src/castle` that the build makes gives `ir.zig` (the trees and `Make`, which builds them), `optimize.zig` and `wasm.zig`. The equations of a 74HC138, made as trees, became a module of 139 bytes that gave all 64 rows of its table, in the host's memory. Built for the browser without the parser this is 109 KB, 39 KB compressed, and the module was made and ready in 8 ms. The IR is not documented, so what we rely on is pinned by Castle's commit and by tests here.
 
+**Decided (2027-01-01).** If we can gain from SIMD, general support for `v128` goes into Castle. asc has it and Castle does not yet, so it is Castle's own matter.
+
+Where there is a gain, by trials of 2027-01-01 in Node's engine:
+
+- **In the event loop, hardly any.** Logic and sampling are a tenth of its time, and in the clocked circuit about one node wakes in a quantum: there is nothing to put side by side.
+- **In trying many inputs at once, twice.** With a bit for each pattern, a two-input gate takes 1.0 ns for a word of 64 patterns and the same for a `v128` of 128. This is how to compare a compiled component with its gates, or a mapping with its design, where time does not matter. `i64` gives most of it, and needs nothing new.
+
 The format is in [netlist.md](netlist.md); it may still change. It has parts and nets, not yet blocks or mappings.
 
 ## Mapping gates to ICs
