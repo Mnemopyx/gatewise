@@ -263,6 +263,21 @@ Tried in the whole simulation:
 
 So the queue has little left to give. Fewer events save all that goes with them: components compiled whole, and paths that are not active.
 
+**Decided (2027-01-01).** Changes of algorithm come first. How data lies in memory is for later: nodes and wires that are used together may be far apart, which a large design may feel.
+
+Of the changes in the clocked circuit, with 1,000 to 100,000 nodes alike:
+
+| | |
+|---|---|
+| Flip-flops and the clock | 11% |
+| Gates with one used gate after them, which can be put into it | 12% |
+| Other gates that lead to a flip-flop | 18-23% |
+| Gates that lead to no flip-flop | 52-59% |
+
+**The last are an accident of a random circuit,** which real designs do not have. They cost the forward mode more than half its work and the triggered one nothing, so this circuit flatters the triggered mode, and the trial above with it. Speed has to be judged by a real design too.
+
+For a component compiled whole, an input's change works out the equations at once and sends the output after the delay from that input: no event for anything inside, nor for the input's delay. That is how the 161 treats CLR and CLK.
+
 ## Changing a simulation that runs
 
 **Decided (2027-01-01).** Simulations are compiled, and changing a limited part should not mean compiling all of it again.
