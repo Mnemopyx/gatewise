@@ -125,6 +125,24 @@ Proposed, for the second:
 
 Trial of 2027-01-01, in throwaway code, of the short cut alone: the clocked circuit below, each flip-flop calling for its data at each edge. All flip-flops were as in the simulation for 60 cycles. It took 7 µs for each cycle and not 34 with 1,000 nodes, 111 and not 304 with 10,000, 1.1 ms and not 2.8 with 100,000. Nearly every node is on an active path there in every cycle, so it says nothing of what is gained by those that are not.
 
+## Components compiled whole
+
+**Decided (2027-01-01).** Gates inside a component that need not be seen may be compiled into a behavioural model of it: a logic equation for each output, and the delay from each input to each output worked out beforehand, with common factors shared where that helps.
+
+Proposed:
+
+- **What has state divides it.** An equation goes from inputs and registers to outputs and to what the registers take next.
+- **It is a node like any other.** An input's delay is divided between its wire and the output, so the engine needs nothing new. Outputs with unlike delays are nodes of their own.
+- **Two ways to treat time:**
+  - *Every path.* An input that reaches an output by several ways stands in the equation once for each delay. Where each gate rises and falls in the same time, this gives exactly what the gates give, short pulses too. Where it does not, a pulse is stretched or lost on its way, which no sum of delays tells.
+  - *Pin to pin.* One delay for each input and output, rising and falling, as data sheets give them. Where the ways through differ, the output is marked unstable from the shortest to the longest if it might have changed in between, without the pulses themselves.
+- **Factors** are shared between equations where they want the same inputs at the same moment. With every path kept apart there are fewer such.
+- **Setup and hold at the pins** follow from the same delays: those to a register's data against those to its clock.
+- **Triggered mode** learns from the equation what each output wants, and when: nothing while it is not driven.
+- **Opened to be looked into,** it is changed for its gates between quanta. They take over the registers, and their levels follow from them and the inputs; what was on its way inside is run again as when a path is activated.
+- The equations are trees already, and go to Castle as trees, not as text. Parts written by hand are GravenScript.
+- The gates are what the model is tested against.
+
 ## Speed
 
 `zig build bench`, one thread, 1 ps, 2027-01-01. The clocked circuit has a flip-flop in each eight nodes, gates up to ten deep, wires with delays, and a 1 MHz clock.
