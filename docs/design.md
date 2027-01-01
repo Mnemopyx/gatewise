@@ -103,7 +103,7 @@ Proposed: each kind of node is a module of its own, put in place between quanta.
 
 ## A view of it
 
-**Decided (2027-01-01).** In time, a CAD application for the design, mostly an app over WebGPU and not a traditional one of HTML, CSS and JavaScript. A component may show that its output changed, and the state. Changes are filtered into a queue for the UI.
+**Decided (2027-01-01).** In time, a CAD application for the design, mostly an app over WebGPU and not a traditional one of HTML, CSS and JavaScript. A component may show that its output changed, and the state. Changes are filtered into a queue for the UI. The filter is by place too: what changes off screen does not force a redraw.
 
 Proposed: the app is Zig, in Wasm like the simulation.
 
@@ -113,9 +113,10 @@ Proposed: the app is Zig, in Wasm like the simulation.
 
 Proposed:
 
-- The canvas is one element among the reactive ones. It draws what is in view afresh, but only in a frame where the view, the design or the simulation changed.
-- It reads the newest state of what it draws straight from the simulation, with no queue. Each output also has a count of its changes, so that a pulse shorter than a frame still shows.
-- The queue is for the reactive elements, such as a list of watched signals: each changed output once a frame.
+- The canvas is one element among the reactive ones. It draws what is in view afresh, but only in a frame where the view or something in it changed.
+- Each output has a mark for every view it is seen in, and one for the reactive elements that watch it. A change of an output with no mark is not queued; any other is, once a frame, and the marks say which views to draw.
+- What is in view is looked up by place when the view moves or the design is edited, not when an output changes. A net is where its wires are, so one that crosses the view counts although its parts are outside.
+- A drawn output is read straight from the simulation, in its newest state. Each also counts its changes, seen or not, so that a pulse shorter than a frame still shows. What comes into view does not show as changed for what it did before.
 - Both draw through one list of drawing commands.
 
 ## Open
