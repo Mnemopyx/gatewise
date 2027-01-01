@@ -157,7 +157,7 @@ Proposed:
 
 Trial of 2027-01-01, with Castle's files as they are: a root file of our own beside a copy of `src/castle` that the build makes gives `ir.zig` (the trees and `Make`, which builds them), `optimize.zig` and `wasm.zig`. The equations of a 74HC138, made as trees, became a module of 139 bytes that gave all 64 rows of its table, in the host's memory. Built for the browser without the parser this is 109 KB, 39 KB compressed, and the module was made and ready in 8 ms. The IR is not documented, so what we rely on is pinned by Castle's commit and by tests here.
 
-**Decided (2027-01-01).** If we can gain from SIMD, general support for `v128` goes into Castle. asc has it and Castle does not yet, so it is Castle's own matter.
+**Decided (2027-01-01).** If we can gain from SIMD, general support for `v128` goes into Castle. asc has it and Castle does not yet, so it is Castle's own matter. It is part of the plan, for later: once comparing circuits over many inputs, as the search for mappings does, needs the speed. Until then `i64` is used.
 
 Where there is a gain, by trials of 2027-01-01 in Node's engine:
 
