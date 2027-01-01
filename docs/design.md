@@ -236,6 +236,17 @@ Three chips are modelled by hand in this way (`src/parts`), to learn what a comp
 
 Proposed: what is claimed is measured, against named simulators in named versions, on the same real designs with the same results, and can be run by anyone.
 
+**Against GHDL 4.1.0,** `zig build computer`, 2027-01-01, on a 2.1 GHz Xeon, natively and one thread each. The design is a small computer that runs a program over a shared bus (`bench/computer.zig`), once with nine chips and 97 gates, and once as 483 gates with its flip-flops made of NANDs. Both simulators have every net change at the same picosecond to the same level. Of several runs the best counts; starting up does not.
+
+| For each cycle of its 1 MHz clock | Changes | Gatewise | GHDL, LLVM | GHDL, mcode |
+|---|---|---|---|---|
+| With chips | 39 | 4.3 us | 31 us | 59 us |
+| All gates | 162 | 12 us | 207 us | 274 us |
+| 20 of them, with chips | 745 | 45 us | 730 us | 860 us |
+| 20 of them, all gates | 3,080 | 152 us | 9,000 us | 15,400 us |
+
+So 7 to 18 times as fast for one, and more for 20. The 20 have clocks in step, and so share their quanta, which suits Gatewise. The figures for 20 are from short runs. Gatewise alone varies by half from run to run on this machine. GHDL has nine levels where Gatewise has four, and does far more than gates. Icarus Verilog, Digital and Logisim-evolution are still to be compared. This design has none of the unused gates of the clocked circuit below.
+
 `zig build bench`, one thread, 1 ps, 2027-01-01. The clocked circuit has a flip-flop in each eight nodes, gates up to ten deep, wires with delays, and a 1 MHz clock.
 
 | | 1,000 nodes | 10,000 | 100,000 |
@@ -305,6 +316,18 @@ Proposed:
 - What is in view is looked up by place when the view moves or the design is edited, not when an output changes. A net is where its wires are, so one that crosses the view counts although its parts are outside.
 - A drawn output is read straight from the simulation, in its newest state. Each also counts its changes, so that a pulse shorter than a frame still shows. The count is only good while the output is marked: unseen, its changes may not have been computed. What comes into view is called for, and does not show as changed for what it did before.
 - Both draw through one list of drawing commands.
+- Text is shaped by HarfBuzz, as in Graven, and glyphs are drawn from their outlines on the GPU, as Graven's distance fields are (`lib/geom/msdf.zig`). Lines, carets and editing are the library's own.
+
+Libraries for text, built for Wasm and tried in Node (2027-01-01), Liberation Sans:
+
+| | Compressed | A label of 7 characters | 1,000 characters |
+|---|---|---|---|
+| HarfBuzz 15.1, C++ built by Zig; shapes, outlines | 254 KB, 195 KB cut down | 1 us | 56 us |
+| HarfRust 0.12 and skrifa, Rust; the same | 291 KB | 5 us | 64 us |
+| cosmic-text 0.19, Rust; lays out lines too, no images | 309 KB | 4 us | 444 us |
+| cosmic-text with images of glyphs | 526 KB | | |
+
+HarfRust was given no plan to use again, which would help its labels; HarfBuzz keeps its own. cosmic-text was given the text anew each time. Zig cannot call C++ itself, only C: what saves the shims is that HarfBuzz has a C interface, which Zig reads from its header. The Rust ones need a crate with a C interface, and Cargo in the build. HarfBuzz was built for WASI and asks for three to eight system functions, which the page or Gatewise has to stand in for.
 
 ## Open
 

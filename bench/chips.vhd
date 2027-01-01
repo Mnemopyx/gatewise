@@ -3,32 +3,23 @@
 -- delays at 4.5 V of their data sheets (TI), and not from src/parts: what
 -- bench/chips.zig compares with. Ports are in the order of the pins.
 
-library ieee; use ieee.std_logic_1164.all;
+library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all;
 entity hc138 is port (
   a, b, c, g2a_n, g2b_n, g1 : in std_logic;
   y7, y6, y5, y4, y3, y2, y1, y0 : out std_logic := 'U');
 end;
 architecture sheet of hc138 is
   signal y : std_logic_vector(7 downto 0);
+  -- '1' where the address is n, and '0' as soon as one bit of it is not,
+  -- whether or not the others are known.
+  function at(x2, x1, x0 : std_logic; n : unsigned(2 downto 0)) return std_logic is
+  begin
+    return (x2 xnor n(2)) and (x1 xnor n(1)) and (x0 xnor n(0));
+  end;
 begin
-  process (all) begin
-    y <= (others => '1');
-    if g1 = '1' and g2a_n = '0' and g2b_n = '0' then
-      case std_logic_vector'(c & b & a) is
-        when "000" => y(0) <= '0';
-        when "001" => y(1) <= '0';
-        when "010" => y(2) <= '0';
-        when "011" => y(3) <= '0';
-        when "100" => y(4) <= '0';
-        when "101" => y(5) <= '0';
-        when "110" => y(6) <= '0';
-        when "111" => y(7) <= '0';
-        when others => y <= (others => 'U');
-      end case;
-    elsif g1 = 'U' then
-      y <= (others => 'U');
-    end if;
-  end process;
+  each : for i in 0 to 7 generate
+    y(i) <= not (g1 and not g2a_n and not g2b_n and at(c, b, a, to_unsigned(i, 3)));
+  end generate;
   (y7, y6, y5, y4, y3, y2, y1, y0) <= transport y after 18 ns;
 end;
 

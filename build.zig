@@ -49,6 +49,24 @@ pub fn build(b: *std.Build) void {
     check.addPassthruArgs();
     b.step("ghdl-check", "Random circuits, and chips, in GHDL and here: [of each] [first seed]").dependOn(&check.step);
 
+    // The small computer: it works, as the tests see to, and is timed.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .filters = filters, .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/computer_run.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "gatewise", .module = native.gatewise }},
+    }) })).step);
+    const computer = b.addExecutable(.{ .name = "computer", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/computer_main.zig"),
+        .target = target,
+        .optimize = .fast,
+        .imports = &.{.{ .name = "gatewise", .module = modules(b, target, .fast).gatewise }},
+    }) });
+    const compare = b.addSystemCommand(&.{"scripts/computer.sh"});
+    compare.addArtifactArg(computer);
+    compare.addPassthruArgs();
+    b.step("computer", "A small computer in GHDL and here: that they agree, and how long each takes").dependOn(&compare.step);
+
     const bench_step = b.step("bench", "How fast the simulation is; installs bench.wasm, the same for a page");
     const fast: std.lang.Optimize = .fast;
     const bench = b.addExecutable(.{ .name = "bench", .root_module = b.createModule(.{
