@@ -14,6 +14,8 @@ pub const Panel = struct {
     open: bool = false,
     /// A line each, for who wrote the netlist.
     problems: []const u8 = "",
+    /// The same, of what went wrong while it ran.
+    broken: []const u8 = "",
     netlist: ?*const gatewise.netlist.Netlist = null,
     /// All there is, and those of it that the filter leaves.
     signals: []const Signal = &.{},
@@ -50,6 +52,11 @@ pub const Panel = struct {
                 if (p.matches(name)) try p.choices.append(a, .{ .name = name, .nets = s.nets[i..][0..1] });
             }
         }
+    }
+
+    /// Whether there is something wrong to read here.
+    pub fn wrong(p: *const Panel) bool {
+        return p.problems.len + p.broken.len > 0;
     }
 
     fn matches(p: *const Panel, name: []const u8) bool {
@@ -92,12 +99,11 @@ pub const Panel = struct {
         const begin = top - @round(p.scrolled);
         var y = begin + v.px(8);
 
-        var problems = std.mem.tokenizeScalar(u8, p.problems, '\n');
-        while (problems.next()) |text| {
-            y = wrapped(l, v, x, y, c.unknown, text);
-            y += v.px(4);
+        for ([_][]const u8{ p.problems, p.broken }) |texts| {
+            var each = std.mem.tokenizeScalar(u8, texts, '\n');
+            while (each.next()) |text| y = wrapped(l, v, x, y, c.unknown, text) + v.px(4);
         }
-        if (p.problems.len > 0) y += v.px(8);
+        if (p.wrong()) y += v.px(8);
 
         var buf: [96]u8 = undefined;
         const typed_so_far = p.filter[0..p.filter_len];

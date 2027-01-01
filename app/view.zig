@@ -142,8 +142,8 @@ fn buttons() void {
         const size = view.px(13);
         list.rect(left, 0, left + half, bottom, if (over == b or (b == .nets and panel.open)) p.line else p.side);
         list.rect(left + half - view.px(1), 0, left + half, bottom, p.line);
-        // Red says that something is wrong with the netlist.
-        const color = if (b == .nets and panel.problems.len > 0) p.unknown else p.text;
+        // Red says that something is wrong with the netlist, or went wrong.
+        const color = if (b == .nets and panel.wrong()) p.unknown else p.text;
         _ = list.text(@round(left + (half - list.width(size, name)) / 2), view.px(27.5), size, color, name);
     }
 }

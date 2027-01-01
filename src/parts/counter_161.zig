@@ -15,7 +15,7 @@ pub const any: root.Type = .{
 };
 
 /// SN74HC161, TI SCLS297D, switching characteristics.
-pub const hc = any.in("74HC161", &.{ 25, 21, 24, 22, 17 });
+pub const hc = any.in("74HC161", &.{ .{ .typ = 25, .max = 51 }, .{ .typ = 21, .max = 53 }, .{ .typ = 24, .max = 54 }, .{ .typ = 22, .max = 55 }, .{ .typ = 17, .max = 49 } });
 
 const pins = [_]root.Pin{
     .{ .id = 1, .names = &.{ "CLR", "MR" }, .number = 1, .role = .in, .tags = .{ .active_low = true } },

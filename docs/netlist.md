@@ -33,6 +33,7 @@ net GND    U1.8 U1.A U1.B U1.C U1.D U2.8 U2.G2A U2.G2B U3.10 U3.OE
 | `design <name>` | What the design is called. May be left out. |
 | `quantum <time>` | The step of time; 1 ps where it is left out. |
 | `delay <time>` | What a gate takes that has no delay of its own; one quantum where it is left out. |
+| `timing min`, `typ` or `max` | Which of their delays the parts are simulated with; the typical where it is left out. |
 | `supply <net> <voltage>` | That net is held at the voltage. |
 | `<part> <type or value> [properties]` | There is such a part. |
 | `net <name> [in\|out] <pins and properties>` | These pins are joined. |
@@ -41,9 +42,9 @@ net GND    U1.8 U1.A U1.B U1.C U1.D U2.8 U2.G2A U2.G2B U3.10 U3.OE
 
 **Parts.** A part's name has a number in it (`U1`). `R` and a number is a resistor and `C` and a number a capacitor, each followed by its value; all others are followed by their type. Whether there is such a type, and such a pin, is for the library of parts to say, not the reader.
 
-A gate may have properties: `rise=` and `fall=`, how long its output takes to go high and low; `delay=`, both at once; and `start=0` or `start=1`, the level its output has shown for long when time begins, which is unknown without it.
+A gate may have properties: `rise=` and `fall=`, how long its output takes to go high and low; `delay=`, both at once; and `start=0` or `start=1`, the level its output has shown for long when time begins, which is unknown without it. `min=` and `max=` are the shortest and the longest its delay may be, and `timing=max` has this part, which may be a chip, simulated with its longest, whatever the others are.
 
-**Nets.** A net has one `net` line, so that two nets given the same name by mistake are not joined. A pin is a part and the pin's name or number, `U1.CP` or `U1.2`, and is on one net only. The reader does not know that those two may be the same pin; the simulation does, and tells it. `in` is driven from outside the design, `out` is read there. `trace=` is the length of the wire, `c=` the capacitance it adds; logical nets use neither. `pull=up` or `pull=down` is its level where nothing drives it, as a resistor to a supply gives it too.
+**Nets.** A net has one `net` line, so that two nets given the same name by mistake are not joined. A pin is a part and the pin's name or number, `U1.CP` or `U1.2`, and is on one net only. The reader does not know that those two may be the same pin; the simulation does, and tells it. `in` is driven from outside the design, `out` is read there. `trace=` is the length of the wire, `c=` the capacitance it adds; logical nets use neither. `pull=up` or `pull=down` is its level where nothing drives it, as a resistor to a supply gives it too. `gap=5ns` asks that nothing drive the net for so long between one output and the next, even if the one lets go as late as it may and the other drives as early; `gap=0ns`, that there never be two at once. Where it was not so is told once it has run.
 
 **Driven from outside.** `drive CLR 0 1@200ns` holds `CLR` low from before time begins, and high from 200 ns on. The levels are `0`, `1`, `x` for unknown and `z` for let go; only the first may be without a time, and times go up. An `in` without a `drive` is unknown. A clock that never ends is a gate, not a `drive`: an inverter that feeds itself, here of 1 MHz.
 
@@ -100,7 +101,7 @@ net C N3.Y N1.A
 
 These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so does the number. Names have no mark for what acts when low: `CLR`, `LOAD`, `OE`, `G2A`, `G2B`, and the outputs of the 138. Diagrams are to show it.
 
-`74x161` is the counter in no logic family yet, and `74HC161` the same in one. Without a family all its delays are that of the design, or its own `delay=`. In a family they are the typical ones of its data sheet, at 4.5 V, 25 °C and 50 pF, and it has no properties. A chip's `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
+`74x161` is the counter in no logic family yet, and `74HC161` the same in one. Without a family all its delays are that of the design, or its own `delay=`. In a family they are the typical ones of its data sheet, at 4.5 V, 25 °C and 50 pF, and it has no properties but `timing=`. A chip's `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
 
 ## Links and keepers
 

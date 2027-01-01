@@ -18,6 +18,8 @@ pub const Netlist = struct {
     quantum: Quantity,
     /// What a gate without a delay of its own takes.
     delay: ?Written = null,
+    /// Which of their delays the parts are simulated with that do not say.
+    timing: Timing = .typ,
     parts: []const Part = &.{},
     nets: []const Net = &.{},
     /// The names of what to show first, nets or words. Whether there are
@@ -50,6 +52,9 @@ pub const Netlist = struct {
     }
 };
 
+/// Of the delays a part may have: the shortest, the typical, the longest.
+pub const Timing = enum { min, typ, max };
+
 pub const Part = struct {
     /// "U1", "R3".
     name: []const u8,
@@ -57,6 +62,10 @@ pub const Part = struct {
     /// How long its outputs take to go high, and low, if it says so itself.
     rise: ?Written = null,
     fall: ?Written = null,
+    /// The shortest and the longest that may be.
+    min: ?Written = null,
+    max: ?Written = null,
+    timing: ?Timing = null,
     /// The level its output has shown for long when time begins.
     start: ?bool = null,
 
@@ -80,6 +89,9 @@ pub const Net = struct {
     capacitance: ?Quantity = null,
     /// Its level where nothing drives it, without a resistor for it.
     pull: Pull = .none,
+    /// How long nothing is to drive it between one output and the next, at
+    /// least.
+    gap: ?Written = null,
     /// What the world outside drives it to, in the order of the text.
     drive: []const Step = &.{},
     pins: []const Pin = &.{},

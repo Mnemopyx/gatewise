@@ -15,12 +15,12 @@ pub const any: root.Type = .{
         .{ .name = "A to B", .in = &a_ids, .out = &b_ids },
         .{ .name = "isolation" },
     },
-    .body = .{ .chip = .{ .ways = &.{ "A or B to the other", "OE to driven", "OE to let go" }, .build = build } },
+    .body = .{ .chip = .{ .ways = &.{ "A or B to the other", "OE to driven", "OE to let go" }, .enable = .{ .on = 1, .off = 2 }, .build = build } },
 };
 
 /// SN74HC245, TI SCLS131F, 6.6, with 50 pF. It gives none from DIR: that is
 /// taken to be as from OE.
-pub const hc = any.in("74HC245", &.{ 15, 23, 25 });
+pub const hc = any.in("74HC245", &.{ .{ .typ = 15, .max = 26 }, .{ .typ = 23, .max = 58 }, .{ .typ = 25, .max = 50 } });
 
 const a_ids = [8]u16{ 2, 3, 4, 5, 6, 7, 8, 9 };
 const b_ids = [8]u16{ 10, 11, 12, 13, 14, 15, 16, 17 };

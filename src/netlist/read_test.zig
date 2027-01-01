@@ -112,7 +112,7 @@ test "problems say where, and do not hide each other" {
         \\net A U2.3
         \\net U2.5 U2.6
     ,
-        \\1:1: quantun is neither design, quantum, delay, supply, net, drive or show, nor a part, whose name has a number in it (U1)
+        \\1:1: quantun is neither design, quantum, delay, timing, supply, net, drive or show, nor a part, whose name has a number in it (U1)
         \\2:9: 1V measures something else; expected a time, as 1ps
         \\3:11: expected: supply <net> <voltage>
         \\4:11: DIP is one thing too many: expected <part> <type or value>
@@ -123,7 +123,7 @@ test "problems say where, and do not hide each other" {
         \\9:12: expected a pin after the '.'
         \\9:16: loose is not a pin, as U1.CP
         \\9:24: -1pF is less than nothing
-        \\9:29: a net has trace=, c= and pull=, not size=
+        \\9:29: a net has trace=, c=, pull= and gap=, not size=
         \\10:5: A is on another line already; a net goes on in an indented line
         \\11:5: expected the net's name, which has no '.' or '=' in it
         \\
@@ -158,7 +158,7 @@ test "delays, levels at first and pulls" {
         \\1:7: a time here must be more than nothing
         \\2:19: rise=2ns says what was said already
         \\2:34: an output starts at 0 or 1
-        \\2:36: a part has delay=, rise=, fall= and start=, not colour=
+        \\2:36: a part has delay=, rise=, fall=, min=, max=, timing= and start=, not colour=
         \\3:7: delay=2ns is one thing too many: expected <part> <type or value>
         \\4:17: a net is pulled up or down
         \\5:15: pull= is given twice
@@ -256,4 +256,30 @@ test "out of memory anywhere leaves nothing behind" {
             n.deinit();
         }
     }.run, .{});
+}
+
+test "timing, ranges and gaps" {
+    var n = try root.read(std.testing.allocator,
+        \\timing max
+        \\G1 tristate delay=9ns min=4ns max=15ns timing=min
+        \\net A in G1.A
+        \\net B G1.Y gap=0ns
+    );
+    defer n.deinit();
+    try std.testing.expectEqual(0, n.problems.len);
+    try std.testing.expectEqual(.max, n.timing);
+    try std.testing.expectEqual(.min, n.parts[0].timing.?);
+    try std.testing.expectEqualStrings("4ns", n.parts[0].min.?.word);
+    try std.testing.expectEqualStrings("15ns", n.parts[0].max.?.word);
+    try std.testing.expectEqualStrings("0ns", n.nets[1].gap.?.word);
+
+    var bad = try root.read(std.testing.allocator,
+        \\timing slow
+        \\net B gap=5ns gap=6ns
+    );
+    defer bad.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try bad.tell(bad.problems, &out.writer);
+    try std.testing.expectEqualStrings("1:8: a timing is min, typ or max\n2:15: gap= is given twice\n", out.written());
 }

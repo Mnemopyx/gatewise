@@ -14,8 +14,9 @@ pub const any: root.Type = .{
     .body = .{ .chip = .{ .ways = &.{"address or enable to Y"}, .build = build } },
 };
 
-/// SN74HC138, TI SCLS107G, 6.9.
-pub const hc = any.in("74HC138", &.{18});
+/// SN74HC138, TI SCLS107G, 6.9 and 6.10. The longest from an enable is
+/// 39, and is taken to be that from the address.
+pub const hc = any.in("74HC138", &.{.{ .typ = 18, .max = 45 }});
 
 const pins = [_]root.Pin{
     .{ .id = 1, .names = &.{ "A", "A0" }, .number = 1, .role = .in },

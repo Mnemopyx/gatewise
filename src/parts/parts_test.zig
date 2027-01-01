@@ -29,7 +29,7 @@ const Bench = struct {
         var out: [20]sim.Output = undefined;
         var delays: [8]u32 = undefined;
         const chip = t.body.chip;
-        for (chip.ways, 0..) |_, i| delays[i] = if (chip.delays) |ns| @intFromFloat(ns[i]) else 5;
+        for (chip.ways, 0..) |_, i| delays[i] = if (chip.delays) |ns| @intFromFloat(ns[i].typ) else 5;
         try chip.build(&b, delays[0..chip.ways.len], in[0..t.inputs()], out[0..t.outputs()]);
         var at: [20]?sim.Output = @splat(null);
         var own: [20]?sim.Output = @splat(null);
@@ -95,6 +95,7 @@ test "pins are inherited, not repeated" {
         try std.testing.expect(t.sharesPins(p));
         try expectEqual(p.body.chip.build, made.build);
         if (made.delays) |d| try expectEqual(made.ways.len, d.len);
+        if (made.delays) |d| for (d) |x| try std.testing.expect(0 < x.shortest() and x.shortest() < x.typ and x.typ < x.max);
         for (t.adds) |x| try std.testing.expect(t.byId(x.id) != null);
     };
     // A 14 in place of a 04: the same pins, and more told of six of them.

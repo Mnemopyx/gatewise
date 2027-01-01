@@ -11,4 +11,5 @@ pub const Signal = @import("signals.zig").Signal;
 test {
     _ = @import("design_test.zig");
     _ = @import("signals.zig");
+    _ = @import("timing.zig");
 }

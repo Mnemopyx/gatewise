@@ -18,6 +18,9 @@ const most_changes = 1 << 24;
 /// More problems than these help nobody.
 const most_problems = 50;
 
+/// What the nets did not keep so far, and what it is made with.
+var broken: std.Io.Writer.Allocating = .init(gpa);
+var scratch: std.heap.ArenaAllocator = .init(gpa);
 var arena: std.heap.ArenaAllocator = .init(gpa);
 pub var recorder: wave.Recorder = .{ .gpa = gpa };
 pub var signals: std.ArrayList(Signal) = .empty;
@@ -98,6 +101,7 @@ fn record() Allocator.Error!void {
     const d = &web.design.?;
     recorder.deinit();
     recorder = .{ .gpa = gpa };
+    panel.broken = "";
     view.rows = &.{};
     const rows = try a.alloc(wave.Row, signals.items.len);
     for (rows, signals.items) |*row, s| {
@@ -119,5 +123,16 @@ pub fn advance(quanta: u32) Allocator.Error!bool {
         return false;
     }
     try recorder.run(&web.design.?.sim, @min(wanted, recorder.until + quanta));
+    try look();
     return true;
+}
+
+/// Whether the nets keep what the netlist asks of them.
+fn look() Allocator.Error!void {
+    const d = &web.design.?;
+    defer _ = scratch.reset(.retain_capacity);
+    const all = try d.broken(scratch.allocator());
+    broken.clearRetainingCapacity();
+    d.netlist.tell(all[0..@min(all.len, most_problems)], &broken.writer) catch return error.OutOfMemory;
+    panel.broken = broken.written();
 }

@@ -47,6 +47,17 @@ const Loaded = struct {
         try expectEqualStrings(expected, out.written());
     }
 
+    /// By so many ns.
+    fn expectBroken(l: *Loaded, until: u64, expected: []const u8) !void {
+        try l.d.sim.run(until * 1000);
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try l.d.netlist.tell(try l.d.broken(arena.allocator()), &out.writer);
+        try expectEqualStrings(expected, out.written());
+    }
+
     fn expectConflicts(l: *Loaded, expected: []const u8) !void {
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
@@ -627,6 +638,108 @@ test "a bus is turned too soon" {
         \\BUS: driven twice for 15000 from quantum 210000, from U1.B1 to T1.Y
         \\
     , out.written());
+}
+
+test "a gap that is kept with typical delays, and not with the worst" {
+    const text =
+        \\supply VCC 5V
+        \\supply GND 0V
+        \\U1 74HC245
+        \\T1 tristate delay=40ns min=30ns max=45ns
+        \\net VCC U1.VCC
+        \\net GND U1.GND U1.OE
+        \\net DIR in U1.DIR
+        \\net A   in U1.A1
+        \\net BUS U1.B1 T1.Y gap=5ns
+        \\net D   in T1.A
+        \\net EN  in T1.EN
+        \\drive DIR 1 0@200ns 1@500ns
+        \\drive A 1 z@210ns 1@550ns
+        \\drive D 1
+        \\drive EN 0 1@200ns 0@400ns
+        \\
+    ;
+    // Typical: U1 off at 225, T1 on at 240. At worst 250 and 230.
+    var l: Loaded = try .init(gpa, text);
+    defer l.deinit();
+    try l.expectProblems("");
+    try l.expectBroken(300, "9:24: BUS is to be free for 5ns between outputs: from U1.B1 to T1.Y at 225 ns it is free for 15 ns, and at worst driven twice for 20 ns\n");
+
+    // The same with all as slow as may be: U1 off at 250, T1 on at 245.
+    var slow: Loaded = try .init(gpa, text ++ "timing max\n");
+    defer slow.deinit();
+    try slow.expectBroken(300, "9:24: BUS is to be free for 5ns between outputs: from U1.B1 to T1.Y at 245 ns it is driven twice for 5 ns, and at worst driven twice for 20 ns\n");
+    try expectEqual(1, slow.d.sim.turnsOf(slow.d.nets[slow.d.find("BUS").?].output).?.count);
+
+    // And what is at worst, simulated: a slow U1 and a quick T1.
+    var worst: Loaded = try .init(gpa,
+        \\supply VCC 5V
+        \\supply GND 0V
+        \\U1 74HC245 timing=max
+        \\T1 tristate delay=40ns min=30ns max=45ns timing=min
+        \\net VCC U1.VCC
+        \\net GND U1.GND U1.OE
+        \\net DIR in U1.DIR
+        \\net A   in U1.A1
+        \\net BUS U1.B1 T1.Y gap=0ns
+        \\net D   in T1.A
+        \\net EN  in T1.EN
+        \\drive DIR 1 0@200ns
+        \\drive A 1
+        \\drive D 1
+        \\drive EN 0 1@200ns
+    );
+    defer worst.deinit();
+    try worst.expectBroken(300, "9:24: BUS is to be free for 0ns between outputs: from U1.B1 to T1.Y at 230 ns it is driven twice for 20 ns\n");
+
+    // The way back is wider, and so is not the one that is told.
+    var back: Loaded = try .init(gpa, text);
+    defer back.deinit();
+    try back.d.sim.run(600_000);
+    const t = back.d.sim.turnsOf(back.d.nets[back.d.find("BUS").?].output).?;
+    try expectEqual(2, t.count);
+    try expectEqual(15_000, t.shortest_gap.?.quanta);
+    try expectEqual(-20_000, t.tightest.?.worst);
+}
+
+test "an estimate is told" {
+    var l: Loaded = try .init(gpa,
+        \\supply VCC 5V
+        \\supply GND 0V
+        \\U1 74HC245
+        \\T1 tristate delay=10ns
+        \\net VCC U1.VCC
+        \\net GND U1.GND U1.OE
+        \\net DIR in U1.DIR
+        \\net A   in U1.A1
+        \\net BUS U1.B1 T1.Y gap=5ns
+        \\net D   in T1.A
+        \\net EN  in T1.EN
+        \\drive DIR 0 1@400ns
+        \\drive A z 1@450ns
+        \\drive D 1
+        \\drive EN 1 0@400ns
+    );
+    defer l.deinit();
+    try l.expectBroken(600, "9:24: BUS is to be free for 5ns between outputs: from T1.Y to U1.B1 at 410 ns it is free for 13 ns, and at worst driven twice for 4.25 ns; the sheet of the 74HC245 gives no shortest delay, so that is taken as a quarter of the typical\n");
+}
+
+test "mistakes in delays and gaps" {
+    var l: Loaded = try .init(gpa,
+        \\N1 inverter delay=10ns min=12ns max=8ns
+        \\N2 inverter delay=10ns timing=max
+        \\net X in N1.A N2.A gap=5ns
+        \\net Y N1.Y
+        \\net Z N2.Y
+    );
+    defer l.deinit();
+    try l.expectProblems(
+        \\1:28: 12ns is longer than the delay of N1, and not its shortest
+        \\1:37: 8ns is shorter than the delay of N1, and not its longest
+        \\2:1: N2 has timing=max, and no max=
+        \\3:24: X has no two outputs to keep apart
+        \\
+    );
 }
 
 test "a bus that is held, and a pull that is switched" {

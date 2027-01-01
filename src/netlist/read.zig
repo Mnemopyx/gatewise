@@ -27,6 +27,7 @@ pub fn read(gpa: Allocator, source: []const u8) Error!root.Netlist {
         .quantum = r.quantum orelse .of(1, gom.units.bySymbol("ps") catch return error.OutOfMemory),
         .delay = r.delay,
         .parts = parts,
+        .timing = r.timing orelse .typ,
         .nets = nets,
         .show = try r.show.toOwnedSlice(r.a),
         .problems = try r.problems.toOwnedSlice(r.a),
@@ -51,6 +52,7 @@ const Reader = struct {
     design: ?[]const u8 = null,
     quantum: ?Quantity = null,
     delay: ?root.Written = null,
+    timing: ?root.Timing = null,
     parts: std.ArrayList(root.Part) = .empty,
     part_names: std.StringHashMapUnmanaged(struct { index: u32, line: u32 }) = .empty,
     /// The line its statement begins on.
@@ -94,7 +96,7 @@ const Reader = struct {
 
     fn statement(r: *Reader, words: []const []const u8) Error!void {
         if (words.len == 0) return;
-        const Verb = enum { design, quantum, delay, supply, net, drive, show };
+        const Verb = enum { design, quantum, delay, timing, supply, net, drive, show };
         const verb = std.meta.stringToEnum(Verb, words[0]) orelse return r.part(words);
         switch (verb) {
             .design => if (try r.exactly(words, 2, "design <name>")) {
@@ -110,6 +112,10 @@ const Reader = struct {
             .delay => if (try r.exactly(words, 2, "delay <time>")) {
                 if (r.delay != null) return r.problem(words[0], "the delay is given twice", .{});
                 r.delay = try r.span(words[1]);
+            },
+            .timing => if (try r.exactly(words, 2, "timing min, typ or max")) {
+                if (r.timing != null) return r.problem(words[0], "the timing is given twice", .{});
+                r.timing = try r.time(words[1]);
             },
             .supply => if (try r.exactly(words, 3, "supply <net> <voltage>")) {
                 const d = try r.draft(words[1]) orelse return;
@@ -133,7 +139,7 @@ const Reader = struct {
         const name = words[0];
         // A misspelt "quantum 1ps" must not pass for a part.
         if (std.mem.findAny(u8, name, "0123456789") == null)
-            return r.problem(name, "{s} is neither design, quantum, delay, supply, net, drive or show, nor a part, whose name has a number in it (U1)", .{name});
+            return r.problem(name, "{s} is neither design, quantum, delay, timing, supply, net, drive or show, nor a part, whose name has a number in it (U1)", .{name});
         if (std.mem.findAny(u8, name, ".=")) |_| return r.problem(name, "a part's name has no '.' or '=' in it", .{});
         if (words.len < 2) return r.problem(after(words), "expected: <part> <type or value>", .{});
         const got = try r.part_names.getOrPut(r.a, name);
@@ -154,12 +160,15 @@ const Reader = struct {
     }
 
     fn partProperty(r: *Reader, p: *root.Part, w: []const u8, eq: usize) Error!void {
-        const Key = enum { delay, rise, fall, start };
-        const key = std.meta.stringToEnum(Key, w[0..eq]) orelse return r.problem(w, "a part has delay=, rise=, fall= and start=, not {s}=", .{w[0..eq]});
+        const Key = enum { delay, rise, fall, min, max, timing, start };
+        const key = std.meta.stringToEnum(Key, w[0..eq]) orelse return r.problem(w, "a part has delay=, rise=, fall=, min=, max=, timing= and start=, not {s}=", .{w[0..eq]});
         if (switch (key) {
             .delay => p.rise != null or p.fall != null,
             .rise => p.rise != null,
             .fall => p.fall != null,
+            .min => p.min != null,
+            .max => p.max != null,
+            .timing => p.timing != null,
             .start => p.start != null,
         }) return r.problem(w, "{s} says what was said already", .{w});
         const given = w[eq + 1 ..];
@@ -170,8 +179,17 @@ const Reader = struct {
             },
             .rise => p.rise = try r.span(given),
             .fall => p.fall = try r.span(given),
+            .min => p.min = try r.span(given),
+            .max => p.max = try r.span(given),
+            .timing => p.timing = try r.time(given),
             .start => p.start = if (std.mem.eql(u8, given, "0")) false else if (std.mem.eql(u8, given, "1")) true else return r.problem(given, "an output starts at 0 or 1", .{}),
         }
+    }
+
+    fn time(r: *Reader, word: []const u8) Error!?root.Timing {
+        if (std.meta.stringToEnum(root.Timing, word)) |t| return t;
+        try r.problem(word, "a timing is min, typ or max", .{});
+        return null;
     }
 
     /// A time that something takes.
@@ -245,8 +263,8 @@ const Reader = struct {
     }
 
     fn property(r: *Reader, n: *root.Net, w: []const u8, eq: usize) Error!void {
-        const Key = enum { trace, c, pull };
-        const key = std.meta.stringToEnum(Key, w[0..eq]) orelse return r.problem(w, "a net has trace=, c= and pull=, not {s}=", .{w[0..eq]});
+        const Key = enum { trace, c, pull, gap };
+        const key = std.meta.stringToEnum(Key, w[0..eq]) orelse return r.problem(w, "a net has trace=, c=, pull= and gap=, not {s}=", .{w[0..eq]});
         const to = switch (key) {
             .trace => &n.trace,
             .c => &n.capacitance,
@@ -257,12 +275,19 @@ const Reader = struct {
                 n.pull = way;
                 return;
             },
+            .gap => {
+                if (n.gap != null) return r.problem(w, "gap= is given twice", .{});
+                const given = w[eq + 1 ..];
+                // 0 asks that there never be two at once.
+                n.gap = .{ .value = try r.positive(given, .time, null, "a time, as 5ns") orelse return, .word = given };
+                return;
+            },
         };
         if (to.* != null) return r.problem(w, "{s}= is given twice", .{w[0..eq]});
         to.* = switch (key) {
             .trace => try r.positive(w[eq + 1 ..], .length, null, "a length, as 40mm"),
             .c => try r.positive(w[eq + 1 ..], .capacitance, "F", "a capacitance, as 50pF"),
-            .pull => unreachable,
+            .pull, .gap => unreachable,
         };
     }
 

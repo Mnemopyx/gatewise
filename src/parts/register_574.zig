@@ -11,11 +11,11 @@ const Level = sim.Level;
 pub const any: root.Type = .{
     .name = "74x574",
     .pins = &pins,
-    .body = .{ .chip = .{ .ways = &.{ "CLK to Q", "OE to driven", "OE to let go" }, .build = build } },
+    .body = .{ .chip = .{ .ways = &.{ "CLK to Q", "OE to driven", "OE to let go" }, .enable = .{ .on = 1, .off = 2 }, .build = build } },
 };
 
 /// SN74HC574, TI SCLS148H, 5.6, with 50 pF.
-pub const hc = any.in("74HC574", &.{ 28, 26, 24 });
+pub const hc = any.in("74HC574", &.{ .{ .typ = 28, .max = 45 }, .{ .typ = 26, .max = 38 }, .{ .typ = 24, .max = 38 } });
 
 const pins = [_]root.Pin{
     .{ .id = 1, .names = &.{"OE"}, .number = 1, .role = .in, .tags = .{ .active_low = true } },

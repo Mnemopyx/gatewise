@@ -62,6 +62,11 @@ const Run = struct {
     }
 };
 
+/// Half of them, of each type, have the longest delays.
+fn slow(seed: u64) bool {
+    return seed / names.len % 2 == 1;
+}
+
 /// What the world does to the pin, if that is an input.
 fn given(r: *const Run, pin: usize) ?sim.Level {
     const role = r.type.pins[pin].role;
@@ -75,7 +80,7 @@ pub fn changes(seed: u64, gpa: std.mem.Allocator, out: *std.Io.Writer) !void {
     var r: Run = .init(seed);
     var text: std.Io.Writer.Allocating = .init(gpa);
     defer text.deinit();
-    try text.writer.print("supply VCC 5V\nsupply GND 0V\nU1 {s}\n", .{r.type.name});
+    try text.writer.print("supply VCC 5V\nsupply GND 0V\nU1 {s} timing={s}\n", .{ r.type.name, if (slow(seed)) "max" else "typ" });
     // By number, so that those are checked too.
     for (r.type.pins) |p| switch (p.role) {
         .in, .io => try text.writer.print("net P{d} in U1.{d}\n", .{ p.number, p.number }),
@@ -125,7 +130,7 @@ pub fn vhdl(seed: u64, out: *std.Io.Writer) !void {
     try out.print("library ieee; use ieee.std_logic_1164.all; use std.textio.all;\nentity c{d} is end;\narchitecture a of c{d} is\n", .{ seed, seed });
     for (r.type.pins) |p| if (p.role.reads() or p.role.drives())
         try out.print("signal P{d} : std_logic := 'U'; signal N{d} : std_ulogic := 'X';\n", .{ p.number, p.number });
-    try out.print("begin\nchip : entity work.hc{s} port map (", .{r.type.name[4..]});
+    try out.print("begin\nchip : entity work.hc{s} generic map ({}) port map (", .{ r.type.name[4..], slow(seed) });
     var comma: []const u8 = "";
     for ([_]parts.Pin.Role{ .in, .out, .io }) |role| for (r.type.pins) |p| if (p.role == role) {
         try out.print("{s}P{d}", .{ comma, p.number });

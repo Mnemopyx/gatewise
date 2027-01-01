@@ -8,6 +8,7 @@ const Pins = @import("pins.zig").Pins;
 const Mask = @import("pins.zig").Mask;
 const Wake = @import("pins.zig").Wake;
 const Turns = @import("turns.zig").Turns;
+const Slack = @import("turns.zig").Slack;
 const queue = @import("queue.zig");
 const Queue = queue.Queue;
 const none = queue.none;
@@ -44,6 +45,8 @@ pub const Sim = struct {
     busy: []u64,
     changes: std.ArrayList(Output) = .empty,
     shared: []Shared,
+    /// By output.
+    slack: []const Slack,
     /// Those with a driver that changed in this quantum; room for all.
     unsettled: std.ArrayList(u32),
 
@@ -104,12 +107,12 @@ pub const Sim = struct {
         turns: Turns = .{},
 
         /// How many drive, and if only one, which.
-        fn turn(n: *Shared, outputs: []const OutputState, t: u64) void {
+        fn turn(n: *Shared, outputs: []const OutputState, slack: []const Slack, t: u64) void {
             const driving = n.low + n.high + n.unknown;
             const alone = if (driving != 1) none else for (n.drivers) |d| {
                 if (outputs[d].level != .none) break d;
             } else unreachable;
-            n.turns.settle(driving, alone, t);
+            n.turns.settle(driving, alone, t, slack);
         }
 
         pub fn count(n: *Shared, l: Level) ?*u32 {
@@ -170,7 +173,7 @@ pub const Sim = struct {
         if (s.failed) return error.OutOfMemory;
         if (!s.started) {
             s.started = true;
-            for (s.shared) |*n| n.turn(s.outputs, 0);
+            for (s.shared) |*n| n.turn(s.outputs, s.slack, 0);
             for (s.shared) |*n| if (n.inConflict()) s.noteConflict(n, 0);
             for (0..s.nodes.len) |i| s.wakeUp(@intCast(i));
             s.runWoken();
@@ -276,7 +279,7 @@ pub const Sim = struct {
     /// How a net of `Builder.join` went from one output to the next so far.
     /// Weak ones do not count.
     pub fn turnsOf(s: *const Sim, net: Output) ?Turns {
-        for (s.shared) |n| if (n.output == @backingInt(net)) return n.turns.at(s.now());
+        for (s.shared) |n| if (n.output == @backingInt(net)) return n.turns.at(s.now(), s.slack);
         return null;
     }
 
@@ -319,7 +322,7 @@ pub const Sim = struct {
             const n = &s.shared[i];
             n.unsettled = false;
             if (n.inConflict()) s.noteConflict(n, t);
-            if (n.turns.due) n.turn(s.outputs, t);
+            if (n.turns.due) n.turn(s.outputs, s.slack, t);
             s.change(n.output, n.level(s.outputs), t);
         }
         s.unsettled.clearRetainingCapacity();

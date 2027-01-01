@@ -32,6 +32,8 @@ pub const Circuit = @import("random_circuit.zig").Circuit;
 pub const Mix = @import("random_circuit.zig").Mix;
 pub const Turns = @import("turns.zig").Turns;
 pub const Span = @import("turns.zig").Span;
+pub const Slack = @import("turns.zig").Slack;
+pub const Turn = @import("turns.zig").Turn;
 
 test {
     _ = @import("level.zig");

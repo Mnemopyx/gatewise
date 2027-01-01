@@ -8,6 +8,7 @@ const Queue = @import("queue.zig").Queue;
 const pins = @import("pins.zig");
 const sim = @import("sim.zig");
 const Sim = sim.Sim;
+const Slack = @import("turns.zig").Slack;
 
 /// What nodes of one sort have in common.
 pub const Kind = struct {
@@ -59,6 +60,7 @@ pub const Builder = struct {
     wires: std.ArrayList(?Wire) = .empty,
     outputs: std.ArrayList(Sim.OutputState) = .empty,
     points: std.ArrayList(Sim.Point) = .empty,
+    slack: std.ArrayList(struct { output: u32, slack: Slack }) = .empty,
     shared: std.ArrayList(Joint) = .empty,
     drivers: std.ArrayList(u32) = .empty,
     states: std.ArrayList(u32) = .empty,
@@ -82,6 +84,7 @@ pub const Builder = struct {
         b.shared.deinit(b.gpa);
         b.drivers.deinit(b.gpa);
         b.states.deinit(b.gpa);
+        b.slack.deinit(b.gpa);
     }
 
     /// A node, its outputs all with the same delays (`setDelays` for
@@ -140,11 +143,21 @@ pub const Builder = struct {
         o.driven = level;
     }
 
+    /// How much sooner than its delays the output may begin to drive, and how
+    /// much later let go. It changes nothing but what `Turns.tightest` says.
+    pub fn setSlack(b: *Builder, output: sim.Output, slack: Slack) Error!void {
+        try b.slack.append(b.gpa, .{ .output = @backingInt(output), .slack = slack });
+    }
+
     /// The output drives as weakly as a pull: on a net it counts only where
     /// no other does, and is in conflict with none. Weak ones that disagree
     /// leave the net unknown.
     pub fn weaken(b: *Builder, output: sim.Output) void {
         b.outputs.items[@backingInt(output)].weak = true;
+    }
+
+    pub fn isWeak(b: *const Builder, output: sim.Output) bool {
+        return b.outputs.items[@backingInt(output)].weak;
     }
 
     /// A net that any number of outputs drive, and its level where none
@@ -179,6 +192,9 @@ pub const Builder = struct {
 
         const outputs = try a.dupe(Sim.OutputState, b.outputs.items);
         const drivers = try a.dupe(u32, b.drivers.items);
+        const slack = try a.alloc(Slack, outputs.len);
+        @memset(slack, .{});
+        for (b.slack.items) |x| slack[x.output] = x.slack;
         const shared = try a.alloc(Sim.Shared, b.shared.items.len);
         for (shared, b.shared.items, 0..) |*n, x, i| {
             const end = if (i + 1 < shared.len) b.shared.items[i + 1].first_driver else drivers.len;
@@ -246,6 +262,7 @@ pub const Builder = struct {
             .lines = lines.items,
             .targets = targets,
             .points = points,
+            .slack = slack,
             .woken = woken,
             .busy = busy,
             .shared = shared,

@@ -49,3 +49,26 @@ test "the latch is set and reset, and the ring runs" {
         .{ "Q", 400_000, .low },
     });
 }
+
+test "the bus is turned too soon at worst, until G1 waits for longer" {
+    const text = @embedFile("bus-turn.net");
+    try expect(text, 5, &.{
+        .{ "BUS", 224_999, .high }, .{ "BUS", 225_000, .none },
+        .{ "BUS", 231_999, .none }, .{ "BUS", 232_000, .low },
+    });
+    const longer = try std.mem.replaceOwned(u8, gpa, text, "W1 buffer delay=20ns", "W1 buffer delay=50ns");
+    defer gpa.free(longer);
+    try expectBroken(text, "BUS is to be free for 2ns between outputs: from U1.B1 to G1.Y at 225 ns it is free for 7 ns, and at worst driven twice for 23 ns");
+    try expectBroken(longer, null);
+}
+
+fn expectBroken(text: []const u8, expected: ?[]const u8) !void {
+    var n = try gatewise.netlist.read(gpa, text);
+    defer n.deinit();
+    var d: gatewise.logic.Design = try .init(gpa, &n);
+    defer d.deinit();
+    try d.sim.run(400_000);
+    const all = try d.broken(n.arena.allocator());
+    try std.testing.expectEqual(@intFromBool(expected != null), all.len);
+    if (expected) |text_| try std.testing.expectEqualStrings(text_, all[0].text);
+}

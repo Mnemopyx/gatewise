@@ -10,6 +10,8 @@ const Allocator = std.mem.Allocator;
 const Level = sim.Level;
 const Signal = @import("signals.zig").Signal;
 const Signals = @import("signals.zig").Signals;
+const timing = @import("timing.zig");
+const Range = timing.Range;
 
 pub const Design = struct {
     arena: std.heap.ArenaAllocator,
@@ -19,8 +21,10 @@ pub const Design = struct {
     nets: []const Net,
     /// What each output of the simulation belongs to.
     owners: []const Owner,
-    /// By the index of a part, if it is one with configurations.
-    configured: []const ?Configured,
+    /// By the index of a part: its type, and the node that is in one of its
+    /// configurations, if it has any.
+    types: []const ?*const parts.Type,
+    configured: []const ?sim.NodeId,
     /// Besides those the netlist has itself; in the order of its text.
     problems: []const netlist.Problem,
 
@@ -34,8 +38,6 @@ pub const Design = struct {
     /// By index in the netlist. A pin is called what the netlist calls it,
     /// `id` is its type's; it has neither where no net has it.
     pub const Owner = union(enum) { part: struct { index: u32, pin: []const u8 = "", id: u16 = 0 }, net: u32 };
-
-    const Configured = struct { type: *const parts.Type, node: sim.NodeId };
 
     pub const Error = Allocator.Error;
 
@@ -58,11 +60,11 @@ pub const Design = struct {
         try m.loose();
         try m.shown();
         netlist.Problem.sort(m.problems.items);
-        const configured = try m.a.alloc(?Configured, m.made.len);
-        for (m.made, configured) |made, *c| {
-            c.* = null;
-            const t = made.type orelse continue;
-            if (t.configurations.len > 0) c.* = .{ .type = t, .node = @fromBackingInt(made.first) };
+        const kinds = try m.a.alloc(?*const parts.Type, m.made.len);
+        const configured = try m.a.alloc(?sim.NodeId, m.made.len);
+        for (m.made, kinds, configured) |made, *t, *c| {
+            t.* = made.type;
+            c.* = if (made.type != null and made.type.?.configurations.len > 0) @fromBackingInt(made.first) else null;
         }
         var s = m.b.build() catch |e| return only(e);
         errdefer s.deinit();
@@ -72,6 +74,7 @@ pub const Design = struct {
             .sim = s,
             .nets = nets,
             .owners = m.owners.items,
+            .types = kinds,
             .configured = configured,
             .problems = m.problems.items,
             .arena = arena,
@@ -107,11 +110,15 @@ pub const Design = struct {
     /// The configuration a part is in, for which way its pins go; null if it
     /// has none, or it is not known which.
     pub fn configurationOf(d: *const Design, part: u32) ?*const parts.Type.Configuration {
-        const c = d.configured[part] orelse return null;
-        const which = d.sim.configuration(c.node);
-        const all = c.type.configurations;
+        const which = d.sim.configuration(d.configured[part] orelse return null);
+        const all = d.types[part].?.configurations;
         if (which == all.len) return null;
         return &all[if (which < all.len) which else which - all.len - 1];
+    }
+
+    /// What the netlist asks of its nets and they did not keep so far.
+    pub fn broken(d: *const Design, a: Allocator) Error![]const netlist.Problem {
+        return @import("limits.zig").broken(d, a);
     }
 
     /// From outside, on a net that is an `in`; `.none` lets go of it.
@@ -134,6 +141,22 @@ pub const Design = struct {
         };
     }
 
+    /// The type of the part whose output it is, if the delay with which that
+    /// may begin to drive is estimated (`parts.Delay.shortest`).
+    pub fn estimated(d: *const Design, output: sim.Output) ?[]const u8 {
+        const o = switch (d.owners[@backingInt(output)]) {
+            .part => |p| p,
+            .net => return null,
+        };
+        const chip = switch ((d.types[o.index] orelse return null).body) {
+            .chip => |c| c,
+            else => return null,
+        };
+        const delays = chip.delays orelse return null;
+        const enable = chip.enable orelse return null;
+        return if (delays[enable.on].min == null) d.types[o.index].?.name else null;
+    }
+
     /// Writes the nets that went from one output to another, or had two at
     /// once: the shortest time that nothing drove between them, and the
     /// longest that both did, in quanta.
@@ -153,7 +176,7 @@ pub const Design = struct {
         try out.writeAll("\n");
     }
 
-    fn tellOwner(d: *const Design, o: sim.Output, out: *std.Io.Writer) std.Io.Writer.Error!void {
+    pub fn tellOwner(d: *const Design, o: sim.Output, out: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (d.owners[@backingInt(o)]) {
             .part => |p| try out.print("{s}.{s}", .{ d.netlist.parts[p.index].name, p.pin }),
             .net => try out.writeAll("the world outside"),
@@ -241,7 +264,7 @@ const Maker = struct {
             switch (t.body) {
                 .gate => |kind| try m.addGate(p, kind, usual, made),
                 .chip => |chip| try m.addChip(p, chip, usual, made),
-                .passive => if (p.rise != null or p.fall != null or p.start != null)
+                .passive => if (p.rise != null or p.fall != null or p.min != null or p.max != null or p.timing != null or p.start != null)
                     try m.problem(p.name, "{s} is a {s}, which has neither delay nor level of its own", .{ p.name, name }),
             }
             try m.owners.appendNTimes(m.a, .{ .part = .{ .index = @intCast(i) } }, m.b.outputs.items.len - m.owners.items.len);
@@ -252,10 +275,37 @@ const Maker = struct {
         const rise = if (p.rise) |r| try m.quanta(r) else usual;
         // A delay= is both, and is told once.
         const fall = if (p.rise != null and sameBoth(p)) rise else if (p.fall) |f| try m.quanta(f) else usual;
-        const node = m.b.add(kind, .{ .rise = rise, .fall = fall }) catch |e| return only(e);
+        const ranges = try m.rangesOf(p, rise, fall);
+        const t = p.timing orelse m.n.timing;
+        const node = m.b.add(kind, .{ .rise = ranges[0].pick(t), .fall = ranges[1].pick(t) }) catch |e| return only(e);
+        // It lets go after the shorter of the two.
+        const off = @min(ranges[0].pick(t), ranges[1].pick(t));
+        m.b.setSlack(node.out(0), .{
+            .early = @max(ranges[0].pick(t) - ranges[0].min, ranges[1].pick(t) - ranges[1].min),
+            .late = if (p.max == null) 0 else ranges[0].max - off,
+        }) catch |e| return only(e);
         if (p.start) |l| m.b.start(node.out(0), .of(l));
         for (made.in, 0..) |*x, i| x.* = .{ node.in(@intCast(i)), null };
         made.out[0] = node.out(0);
+    }
+
+    /// To rise and to fall, each with the shortest and longest the part says,
+    /// or no other than the one it takes.
+    fn rangesOf(m: *Maker, p: netlist.Part, rise: u32, fall: u32) Allocator.Error![2]Range {
+        var all: [2]Range = .{ .{ .min = rise, .typ = rise, .max = rise }, .{ .min = fall, .typ = fall, .max = fall } };
+        if (p.min) |w| {
+            const min = try m.quanta(w);
+            if (min > @min(rise, fall)) try m.problem(w.word, "{s} is longer than the delay of {s}, and not its shortest", .{ w.word, p.name });
+            for (&all) |*r| r.min = @min(r.typ, min);
+        }
+        if (p.max) |w| {
+            const max = try m.quanta(w);
+            if (max < @max(rise, fall)) try m.problem(w.word, "{s} is shorter than the delay of {s}, and not its longest", .{ w.word, p.name });
+            for (&all) |*r| r.max = @max(r.typ, max);
+        }
+        if (p.timing == .min and p.min == null or p.timing == .max and p.max == null)
+            try m.problem(p.name, "{s} has timing={t}, and no {t}=", .{ p.name, p.timing.?, p.timing.? });
+        return all;
     }
 
     /// Whether it has a delay= or nothing, and not a rise= or a fall=.
@@ -265,23 +315,33 @@ const Maker = struct {
     }
 
     fn addChip(m: *Maker, p: netlist.Part, c: parts.Chip, usual: u32, made: *Made) Allocator.Error!void {
-        const delays = try m.a.alloc(u32, c.ways.len);
+        const all = try m.a.alloc(Range, c.ways.len);
         if (p.start != null) try m.problem(p.name, "{s} is a chip, and has no start=", .{p.name});
-        if (c.delays) |typical| {
-            if (p.rise != null or p.fall != null)
+        if (c.delays) |sheet| {
+            if (p.rise != null or p.fall != null or p.min != null or p.max != null)
                 try m.problem(p.name, "{s} is a {s}, whose delays are those of its family", .{ p.name, p.kind.ic });
             var fits = true;
-            for (typical, delays) |ns, *d| {
-                d.* = m.count(ns * 1e-9) orelse 1;
-                if (m.count(ns * 1e-9) == null) fits = false;
+            for (sheet, all) |ns, *d| {
+                d.* = .{
+                    // Less than a quantum is none.
+                    .min = m.count(ns.shortest() * 1e-9) orelse 0,
+                    .typ = m.count(ns.typ * 1e-9) orelse 1,
+                    .max = m.count(ns.max * 1e-9) orelse 1,
+                };
+                if (m.count(ns.typ * 1e-9) == null or m.count(ns.max * 1e-9) == null) fits = false;
             }
-            if (!fits) try m.problem(p.kind.ic, "the quantum does not suit a {s}, whose delays are some {d} ns", .{ p.kind.ic, typical[0] });
+            if (!fits) try m.problem(p.kind.ic, "the quantum does not suit a {s}, whose delays are some {d} ns", .{ p.kind.ic, sheet[0].typ });
         } else {
             if (!sameBoth(p)) try m.problem(p.name, "{s} is a chip, and takes the same time to rise and to fall: delay=", .{p.name});
-            @memset(delays, if (p.rise orelse p.fall) |w| try m.quanta(w) else usual);
+            const typ = if (p.rise orelse p.fall) |w| try m.quanta(w) else usual;
+            @memset(all, (try m.rangesOf(p, typ, typ))[0]);
         }
+        const t = p.timing orelse m.n.timing;
+        const delays = try m.a.alloc(u32, c.ways.len);
+        for (all, delays) |r, *d| d.* = r.pick(t);
         made.first = @intCast(m.b.nodes.items.len);
         c.build(&m.b, delays, made.in, made.out) catch |e| return only(e);
+        if (c.enable) |e| for (made.out) |o| m.b.setSlack(o, timing.slack(all[e.on], all[e.off], t)) catch |err| return only(err);
     }
 
     /// The nearest whole number of them, if it is one that a delay may have.
@@ -476,6 +536,10 @@ const Maker = struct {
                 if (supplyLevel(s) == .unknown and d.inputs.items.len > 0) try m.problem(s.name, "{s} is less than 0 V, which means nothing to logical inputs", .{s.name});
             } else if (d.up and d.down) try m.problem(net.name, "{s} is pulled up and down: a logical net is unknown then while nothing drives it", .{net.name});
             if (d.drivers.items.len == 0 and d.inputs.items.len > 0 and d.pull() == .none) try m.problem(net.name, "nothing drives {s}", .{net.name});
+            var strong: usize = 0;
+            for (d.drivers.items) |o| strong += @intFromBool(!m.b.isWeak(o));
+            for (m.n.nets, m.firsts) |x, f| if (f == i and x.gap != null and strong < 2)
+                try m.problem(x.gap.?.word, "{s} has no two outputs to keep apart", .{x.name});
             var keeper: ?sim.Node = null;
             if (d.hold and supply == null) {
                 if (d.pull() != .none) try m.problem(net.name, "{s} is pulled, and also held at the level it had: a logical net is unknown where the two differ and nothing drives it", .{net.name});

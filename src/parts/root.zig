@@ -61,7 +61,7 @@ pub const Type = struct {
     }
 
     /// It in a logic family, which adds how long it takes.
-    pub fn in(comptime t: *const Type, name: []const u8, delays: *const [t.body.chip.ways.len]f64) Type {
+    pub fn in(comptime t: *const Type, name: []const u8, delays: *const [t.body.chip.ways.len]Delay) Type {
         var x = t.*;
         x.name = name;
         x.prototype = t;
@@ -194,14 +194,33 @@ pub const Pin = struct {
 pub const Chip = struct {
     /// From where to where it takes a time of its own: "CLK to Q".
     ways: []const []const u8,
-    /// How long each of `ways` takes in this family, in ns: typical at
-    /// 4.5 V, 25 °C and 50 pF. Null where there is no family: then it is the
+    /// How long each of `ways` takes in this family. Null where there is no family: then it is the
     /// design's to say, one for all.
-    delays: ?[]const f64 = null,
+    delays: ?[]const Delay = null,
+    /// Of a chip whose outputs let go: which of `ways` has them drive, and
+    /// which let go.
+    enable: ?struct { on: u8, off: u8 } = null,
     /// Adds its nodes. `delays` are those of `ways`, in quanta; `in` and `out` are to be
     /// given what stands behind those pins, in the order of `Type.pins`. A
     /// pin that is `io` is in both.
     build: *const fn (b: *sim.Builder, delays: []const u32, in: []Behind, out: []sim.Output) sim.Builder.Error!void,
+};
+
+/// In ns, as the data sheet has it at 4.5 V and 50 pF.
+pub const Delay = struct {
+    /// Few sheets give one.
+    min: ?f64 = null,
+    /// At 25 °C.
+    typ: f64,
+    /// Over the temperatures of the 74 series.
+    max: f64,
+
+    /// Without one from the sheet, a quarter of the typical: what an engineer
+    /// of TI advises where too short a delay would do harm. (E2E forum,
+    /// thread 544051, on the AM26LV32, which has none either.)
+    pub fn shortest(d: Delay) f64 {
+        return d.min orelse d.typ / 4;
+    }
 };
 
 /// What an input pin goes to: mostly one node, sometimes two.

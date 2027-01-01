@@ -1,0 +1,30 @@
+# A bus is turned round. The transceiver U1 drives it while DIR is high, and G1
+# when it is low. Between the two the bus is to be free for 2 ns, for which G1 is
+# made to wait. With typical delays that is enough: U1 lets go after 25 ns, and
+# G1 drives after 32. But the slowest U1 takes 50. Press Nets once it has run to
+# read what goes wrong. With W1 delay=50ns it is right.
+design bus_turn
+supply VCC 5V
+supply GND 0V
+
+U1 74HC245
+G1 tristate delay=10ns min=5ns max=15ns
+# What keeps G1 waiting, and not letting go: that is at once.
+W1 buffer delay=20ns
+W2 and2 delay=1ns
+N1 inverter delay=1ns
+
+net DIR  in U1.DIR N1.A
+net READ    N1.Y W1.A W2.A
+net LATE    W1.Y W2.B
+net EN      W2.Y G1.EN
+net A    in U1.A1
+net D    in G1.A
+net BUS     U1.B1 G1.Y gap=2ns
+net VCC     U1.VCC
+net GND     U1.GND U1.OE
+
+drive DIR 1 0@200ns
+drive A   1 z@230ns
+drive D   0
+show DIR EN A D BUS
