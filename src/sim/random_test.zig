@@ -18,8 +18,12 @@ const Plain = struct {
     fn run(p: *Plain, c: *const Circuit) void {
         for (c.nodes[0..c.len], 0..) |n, i| @memset(&p.shown[i], n.start);
         for (c.stimuli) |s| if (s.when < until + 64) @memset(p.shown[s.port][@intCast(s.when)..], s.level);
-        var q: [Circuit.max]Level = @splat(.unknown);
-        var clock: [Circuit.max]Level = @splat(.unknown);
+        var q: [Circuit.max]Level = undefined;
+        var clock: [Circuit.max]Level = undefined;
+        for (c.nodes[0..c.len], 0..) |n, i| {
+            q[i] = n.start;
+            clock[i] = c.nodes[n.wires[1].from].start;
+        }
         for (0..until + 1) |t| for (c.nodes[Circuit.ports..c.len], Circuit.ports..) |n, i| {
             var in: [3]Level = undefined;
             var woken = t == 0;

@@ -21,6 +21,9 @@ pub const Program = simulation.Program;
 pub const NodeId = simulation.NodeId;
 pub const Output = simulation.Output;
 pub const Input = simulation.Input;
+/// What a node samples, and what wakes it.
+pub const Pins = @import("pins.zig").Pins;
+pub const Wake = @import("pins.zig").Wake;
 /// Kinds of node that come with it: gates, latch, flip-flop.
 pub const kinds = @import("kinds.zig");
 
@@ -29,6 +32,7 @@ pub const Circuit = @import("random_circuit.zig").Circuit;
 
 test {
     _ = @import("level.zig");
+    _ = @import("pins.zig");
     _ = @import("queue.zig");
     _ = @import("sim_test.zig");
     _ = @import("random_test.zig");

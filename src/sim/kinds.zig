@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Kinds of node that come with the simulation.
 
-const std = @import("std");
 const Level = @import("level.zig").Level;
+const Mask = @import("pins.zig").Mask;
+const Wake = @import("pins.zig").Wake;
 const Kind = @import("builder.zig").Kind;
 const sim = @import("sim.zig");
 const Sim = sim.Sim;
 const NodeId = sim.NodeId;
 
 /// Driven from outside the design, with `Sim.set`.
-pub const port: Kind = .{ .inputs = 0, .outputs = 1, .program = struct {
-    fn run(_: *Sim, _: []const NodeId) void {}
+pub const port: Kind = .{ .inputs = 0, .outputs = 1, .wake = .{}, .program = struct {
+    fn run(s: *Sim, nodes: []const NodeId) void {
+        for (nodes) |node| _ = s.sample(node);
+    }
 }.run };
 
 pub const Op = enum { @"and", nand, @"or", nor, xor, xnor };
@@ -19,24 +22,43 @@ pub const inverter = gate(.nand, 1);
 pub const buffer = gate(.@"and", 1);
 
 /// A gate with `n` inputs and one output.
-pub fn gate(comptime op: Op, comptime n: u32) Kind {
-    return .{ .inputs = n, .outputs = 1, .program = struct {
-        fn run(s: *Sim, nodes: []const NodeId) void {
-            for (nodes) |node| {
-                const in = s.inputs(node, n);
-                var v = in[0];
-                for (in[1..]) |x| v = switch (op) {
-                    .@"and", .nand => v.both(x),
-                    .@"or", .nor => v.either(x),
-                    .xor, .xnor => v.differ(x),
-                };
-                s.drive(node, 0, switch (op) {
-                    .@"and", .@"or", .xor => v,
-                    .nand, .nor, .xnor => v.not(),
-                });
+pub fn gate(comptime op: Op, comptime n: u6) Kind {
+    const every: Mask = @intCast((@as(u64, 1) << n) - 1);
+    const wake: Wake = .{
+        .rise = every,
+        .fall = every,
+        .hold = switch (op) {
+            .xor, .xnor => 0,
+            else => every,
+        },
+        .hold_at = switch (op) {
+            .@"or", .nor => .high,
+            else => .low,
+        },
+    };
+    return .{
+        .inputs = n,
+        .outputs = 1,
+        .wake = wake,
+        .program = struct {
+            fn run(s: *Sim, nodes: []const NodeId) void {
+                for (nodes) |node| {
+                    const in = s.sample(node);
+                    s.drive(node, 0, switch (op) {
+                        .@"and", .nor => decide(wake.holding(in), in.unknown, .low, .high),
+                        .nand, .@"or" => decide(wake.holding(in), in.unknown, .high, .low),
+                        .xor => decide(0, in.unknown, undefined, .of(@popCount(in.high) % 2 == 1)),
+                        .xnor => decide(0, in.unknown, undefined, .of(@popCount(in.high) % 2 == 0)),
+                    });
+                }
             }
-        }
-    }.run };
+        }.run,
+    };
+}
+
+inline fn decide(holding: Mask, unknown: Mask, held: Level, free: Level) Level {
+    if (holding != 0) return held;
+    return if (unknown != 0) .unknown else free;
 }
 
 /// A latch of one piece: output Q follows D while G is high, and holds
@@ -44,20 +66,19 @@ pub fn gate(comptime op: Op, comptime n: u32) Kind {
 pub const latch: Kind = .{
     .inputs = 2,
     .outputs = 1,
-    .state = 1,
+    // G going low changes nothing: Q is as D was.
+    .wake = .{ .rise = 0b11, .fall = 0b01, .hold = 0b10, .hold_at = .low },
     .program = struct {
         fn run(s: *Sim, nodes: []const NodeId) void {
             for (nodes) |node| {
-                const d, const g = s.inputs(node, 2).*;
-                const held = &s.state(node, 1)[0];
-                const q = switch (g) {
-                    .high => d,
-                    .low => load(held.*),
+                const in = s.sample(node);
+                const d = in.level(0);
+                switch (in.level(1)) {
+                    .high => s.drive(node, 0, d),
+                    .low => {},
                     // Whether it follows or holds only matters if they differ.
-                    .unknown => if (d == load(held.*)) d else .unknown,
-                };
-                held.* = store(q);
-                s.drive(node, 0, q);
+                    .unknown => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
+                }
             }
         }
     }.run,
@@ -68,30 +89,18 @@ pub const latch: Kind = .{
 pub const flip_flop: Kind = .{
     .inputs = 2,
     .outputs = 1,
-    .state = 2,
+    .wake = .{ .rise = 0b10 },
     .program = struct {
         fn run(s: *Sim, nodes: []const NodeId) void {
             for (nodes) |node| {
-                const d, const cp = s.inputs(node, 2).*;
-                const held = s.state(node, 2);
-                const q = load(held[0]);
-                const before = load(held[1]);
-                held[1] = store(cp);
-                if (cp == before or cp == .low or before == .high) continue;
-                // To or from an unknown level there may have been an edge.
-                const sure = before == .low and cp == .high;
-                const taken: Level = if (sure or d == q) d else .unknown;
-                held[0] = store(taken);
-                s.drive(node, 0, taken);
+                const in = s.sample(node);
+                const d = in.level(0);
+                switch (in.edge(1)) {
+                    .high => s.drive(node, 0, d),
+                    .low => {},
+                    .unknown => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
+                }
             }
         }
     }.run,
 };
-
-/// State is 0 at first, which must be an unknown level.
-fn store(l: Level) u32 {
-    return 2 - @as(u32, @backingInt(l));
-}
-fn load(w: u32) Level {
-    return @fromBackingInt(@intCast(2 - w));
-}

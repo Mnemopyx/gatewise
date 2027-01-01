@@ -5,6 +5,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Level = @import("level.zig").Level;
 const Queue = @import("queue.zig").Queue;
+const pins = @import("pins.zig");
 const sim = @import("sim.zig");
 const Sim = sim.Sim;
 
@@ -13,6 +14,7 @@ pub const Kind = struct {
     program: sim.Program,
     inputs: u32,
     outputs: u32,
+    wake: pins.Wake,
     /// Words of state.
     state: u32 = 0,
 };
@@ -43,17 +45,17 @@ pub const Node = struct {
 pub const Builder = struct {
     gpa: Allocator,
     nodes: std.ArrayList(Sim.NodeState) = .empty,
-    /// The node of each input, and what drives it.
-    owners: std.ArrayList(u32) = .empty,
+    /// The node and pin of each input, and what drives it.
+    owners: std.ArrayList(Sim.Target) = .empty,
     wires: std.ArrayList(?Wire) = .empty,
     outputs: std.ArrayList(Sim.OutputState) = .empty,
-    programs: std.ArrayList(sim.Program) = .empty,
+    points: std.ArrayList(Sim.Point) = .empty,
     states: u32 = 0,
 
     const Wire = struct { output: u32, delay: u32, input: u32 };
 
     /// `NoDelay`: nothing may reach its own quantum.
-    pub const Error = Allocator.Error || error{ NoDelay, InputTaken };
+    pub const Error = Allocator.Error || error{ NoDelay, InputTaken, TooManyInputs };
 
     pub fn init(gpa: Allocator) Builder {
         return .{ .gpa = gpa };
@@ -64,35 +66,36 @@ pub const Builder = struct {
         b.owners.deinit(b.gpa);
         b.wires.deinit(b.gpa);
         b.outputs.deinit(b.gpa);
-        b.programs.deinit(b.gpa);
+        b.points.deinit(b.gpa);
     }
 
     /// A node, its outputs all with the same delays (`setDelays` for
     /// others), all levels unknown.
     pub fn add(b: *Builder, kind: Kind, delays: Delays) Error!Node {
         if (delays.rise == 0 or delays.fall == 0) return error.NoDelay;
+        if (kind.inputs > @bitSizeOf(pins.Mask)) return error.TooManyInputs;
         const node: Node = .{
             .id = @fromBackingInt(@intCast(b.nodes.items.len)),
             .first_input = @intCast(b.wires.items.len),
             .first_output = @intCast(b.outputs.items.len),
         };
         try b.nodes.append(b.gpa, .{
-            .first_input = node.first_input,
+            .pins = .{},
             .first_output = node.first_output,
             .first_state = b.states,
-            .program = try b.indexOf(kind.program),
+            .point = try b.indexOf(.{ .program = kind.program, .wake = kind.wake }),
         });
-        try b.owners.appendNTimes(b.gpa, @backingInt(node.id), kind.inputs);
+        for (0..kind.inputs) |i| try b.owners.append(b.gpa, .{ .node = @backingInt(node.id), .pin = @as(pins.Mask, 1) << @intCast(i) });
         try b.wires.appendNTimes(b.gpa, null, kind.inputs);
-        try b.outputs.appendNTimes(b.gpa, .{ .rise = delays.rise, .fall = delays.fall, .first_line = 0, .level = .unknown }, kind.outputs);
+        try b.outputs.appendNTimes(b.gpa, .{ .rise = delays.rise, .fall = delays.fall, .first_line = 0, .level = .unknown, .driven = .unknown }, kind.outputs);
         b.states += kind.state;
         return node;
     }
 
-    fn indexOf(b: *Builder, program: sim.Program) Error!u16 {
-        for (b.programs.items, 0..) |p, i| if (p == program) return @intCast(i);
-        try b.programs.append(b.gpa, program);
-        return @intCast(b.programs.items.len - 1);
+    fn indexOf(b: *Builder, point: Sim.Point) Error!u16 {
+        for (b.points.items, 0..) |p, i| if (std.meta.eql(p, point)) return @intCast(i);
+        try b.points.append(b.gpa, point);
+        return @intCast(b.points.items.len - 1);
     }
 
     pub fn setDelays(b: *Builder, output: sim.Output, delays: Delays) Error!void {
@@ -105,7 +108,9 @@ pub const Builder = struct {
     /// The level the output has shown for long when time begins; its wires
     /// carry it too.
     pub fn start(b: *Builder, output: sim.Output, level: Level) void {
-        b.outputs.items[@backingInt(output)].level = level;
+        const o = &b.outputs.items[@backingInt(output)];
+        o.level = level;
+        o.driven = level;
     }
 
     /// A wire that takes `delay` quanta; 0: the input is at the pin.
@@ -123,10 +128,10 @@ pub const Builder = struct {
         const a = arena.allocator();
 
         const wires = try a.alloc(Wire, b.wires.items.len);
-        const levels = try a.alloc(Level, b.wires.items.len);
+        const nodes = try a.dupe(Sim.NodeState, b.nodes.items);
         var n: usize = 0;
-        for (b.wires.items, levels) |w, *l| {
-            l.* = if (w) |x| b.outputs.items[x.output].level else .unknown;
+        for (b.wires.items, b.owners.items) |w, to| {
+            nodes[to.node].pins.put(to.pin, if (w) |x| b.outputs.items[x.output].level else .unknown);
             wires[n] = w orelse continue;
             n += 1;
         }
@@ -148,29 +153,30 @@ pub const Builder = struct {
             while (i < n and wires[i].output == o) : (i += 1) {
                 if (wires[i].delay != lines.items[lines.items.len - 1].delay)
                     try lines.append(a, .{ .output = @intCast(o), .delay = wires[i].delay, .first_target = i });
-                targets[i] = .{ .input = wires[i].input, .node = b.owners.items[wires[i].input] };
+                targets[i] = b.owners.items[wires[i].input];
             }
         }
         try lines.append(a, .{ .output = std.math.maxInt(u32), .delay = 0, .first_target = i });
 
         const states = try a.alloc(u32, b.states);
         @memset(states, 0);
-        const woken = try a.alloc(std.ArrayList(sim.NodeId), b.programs.items.len);
+        const woken = try a.alloc(std.ArrayList(sim.NodeId), b.points.items.len);
         @memset(woken, .empty);
-        const nodes = try a.dupe(Sim.NodeState, b.nodes.items);
-        const programs = try a.dupe(sim.Program, b.programs.items);
+        const busy = try a.alloc(u64, b.points.items.len / 64 + 1);
+        @memset(busy, 0);
+        const points = try a.dupe(Sim.Point, b.points.items);
         const q: Queue = try .init(b.gpa);
         return .{
             .gpa = b.gpa,
             .queue = q,
             .nodes = nodes,
-            .levels = levels,
             .states = states,
             .outputs = outputs,
             .lines = lines.items,
             .targets = targets,
-            .programs = programs,
+            .points = points,
             .woken = woken,
+            .busy = busy,
             .arena = arena,
         };
     }

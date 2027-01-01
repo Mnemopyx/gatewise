@@ -266,6 +266,7 @@ test "what cannot be built" {
     var b: Builder = .init(gpa);
     defer b.deinit();
     try std.testing.expectError(error.NoDelay, b.add(kinds.inverter, .same(0)));
+    try std.testing.expectError(error.TooManyInputs, b.add(.{ .program = kinds.port.program, .inputs = 33, .outputs = 0, .wake = .{} }, .same(1)));
     const x = try b.add(kinds.inverter, .same(1));
     try b.connect(x.out(0), x.in(0), 0);
     try std.testing.expectError(error.InputTaken, b.connect(x.out(0), x.in(0), 3));

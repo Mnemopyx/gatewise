@@ -87,7 +87,8 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
             if (k > 0) try out.writeAll(", ");
             try input(&n, i, k, out);
         }
-        try out.writeAll(")\n variable v, q, c, d : std_logic := 'U'; variable sent : boolean;\nbegin\n sent := true;\n");
+        try out.print(")\n variable q : std_logic := {s}; variable c : std_logic := {s};", .{ literal(n.start), literal(nodes[n.wires[1].from].start) });
+        try out.writeAll(" variable v, d : std_logic; variable sent : boolean;\nbegin\n sent := true;\n");
         switch (n.kind) {
             .port => unreachable,
             .inverter => try formula(&n, i, " v := not A;\n", out),

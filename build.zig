@@ -54,7 +54,7 @@ pub fn build(b: *std.Build) void {
     }) });
     bench_step.dependOn(&b.addRunArtifact(bench).step);
     const web_bench = b.addExecutable(.{ .name = "bench", .root_module = b.createModule(.{
-        .root_source_file = b.path("bench/rings.zig"),
+        .root_source_file = b.path("bench/circuits.zig"),
         .target = browser,
         .optimize = fast,
         .imports = &.{.{ .name = "sim", .module = modules(b, browser, fast).sim }},

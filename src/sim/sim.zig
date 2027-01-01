@@ -4,6 +4,9 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Level = @import("level.zig").Level;
+const Pins = @import("pins.zig").Pins;
+const Mask = @import("pins.zig").Mask;
+const Wake = @import("pins.zig").Wake;
 const queue = @import("queue.zig");
 const Queue = queue.Queue;
 const none = queue.none;
@@ -27,28 +30,35 @@ pub const Sim = struct {
     failed: bool = false,
 
     nodes: []NodeState,
-    levels: []Level,
     states: []u32,
     outputs: []OutputState,
     /// An output's are together, the one without delay first. One more at
     /// the end, for where the last one's targets end.
     lines: []const Line,
     targets: []const Target,
-    programs: []const Program,
-    /// The nodes to run in this quantum, for each program.
+    points: []const Point,
+    /// The nodes to run in this quantum, for each point, and a bit for each
+    /// point that has any.
     woken: []std.ArrayList(NodeId),
+    busy: []u64,
     changes: std.ArrayList(Output) = .empty,
 
     pub const NodeState = struct {
-        first_input: u32,
+        pins: Pins,
         first_output: u32,
         first_state: u32,
-        /// Where it goes on when it wakes: an index in `programs`.
-        program: u16,
+        /// Where it samples next: an index in `points`.
+        point: u16,
         woken: bool = false,
     };
 
+    /// A sampling point: what wakes the nodes that are at it, and what they
+    /// then run.
+    pub const Point = struct { program: Program, wake: Wake };
+
     pub const OutputState = struct {
+        /// What it was last driven to, which its pin may not show yet.
+        driven: Level,
         /// From when it is driven to when its pin shows it.
         rise: u32,
         fall: u32,
@@ -69,7 +79,7 @@ pub const Sim = struct {
         first_target: u32,
     };
 
-    pub const Target = struct { input: u32, node: u32 };
+    pub const Target = struct { node: u32, pin: Mask };
 
     pub fn deinit(s: *Sim) void {
         for (s.woken) |*w| w.deinit(s.gpa);
@@ -109,8 +119,23 @@ pub const Sim = struct {
 
     // ------------------------------------------------- what programs call
 
-    pub fn inputs(s: *const Sim, node: NodeId, comptime n: usize) *const [n]Level {
-        return s.levels[s.nodes[@backingInt(node)].first_input..][0..n];
+    /// The node's inputs as they are in this quantum, and what woke it. A
+    /// program must call it for each of its nodes: until then the node
+    /// counts as woken, and is not woken again.
+    pub inline fn sample(s: *Sim, node: NodeId) Pins {
+        const p = &s.nodes[@backingInt(node)].pins;
+        defer {
+            p.edges = 0;
+            p.unsure = 0;
+            s.nodes[@backingInt(node)].woken = false;
+        }
+        return p.*;
+    }
+
+    /// What output number `n` was last driven to: at first, what it starts
+    /// with.
+    pub inline fn driven(s: *const Sim, node: NodeId, n: u32) Level {
+        return s.outputs[s.nodes[@backingInt(node)].first_output + n].driven;
     }
 
     /// What the node keeps from one waking to the next: 0 at first.
@@ -122,7 +147,9 @@ pub const Sim = struct {
     /// own delay: the shorter of its two for an unknown level.
     pub fn drive(s: *Sim, node: NodeId, n: u32, level: Level) void {
         const o = s.nodes[@backingInt(node)].first_output + n;
-        const out = s.outputs[o];
+        const out = &s.outputs[o];
+        // The same again could only come later than it does already.
+        if (out.driven == level) return;
         s.send(o, level, s.queue.now + switch (level) {
             .high => out.rise,
             .low => out.fall,
@@ -182,8 +209,8 @@ pub const Sim = struct {
             const line = s.lines[ev.line];
             if (line.delay == 0) s.show(line.output, ev);
             for (s.targets[line.first_target..s.lines[ev.line + 1].first_target]) |to| {
-                s.levels[to.input] = ev.level;
-                s.wakeUp(to.node);
+                const node = &s.nodes[to.node];
+                if (node.pins.deliver(&s.points[node.point].wake, to.pin, ev.level)) s.wakeUp(to.node);
             }
         }
     }
@@ -204,22 +231,26 @@ pub const Sim = struct {
     fn wakeUp(s: *Sim, n: u32) void {
         const node = &s.nodes[n];
         if (node.woken) return;
-        if (s.woken[node.program].append(s.gpa, @fromBackingInt(@intCast(n)))) |_| node.woken = true else |_| s.failed = true;
+        if (s.woken[node.point].append(s.gpa, @fromBackingInt(@intCast(n)))) |_| {
+            node.woken = true;
+            s.busy[node.point / 64] |= @as(u64, 1) << @intCast(node.point % 64);
+        } else |_| s.failed = true;
     }
 
     fn runWoken(s: *Sim) void {
-        for (s.woken, s.programs) |*list, program| {
-            if (list.items.len == 0) continue;
-            for (list.items) |n| s.nodes[@backingInt(n)].woken = false;
-            program(s, list.items);
+        for (s.busy, 0..) |*word, w| while (word.* != 0) : (word.* &= word.* - 1) {
+            const point = w * 64 + @ctz(word.*);
+            const list = &s.woken[point];
+            s.points[point].program(s, list.items);
             list.clearRetainingCapacity();
-        }
+        };
     }
 
     /// What is sent later holds: events of the output due at `when` or
     /// after it are cancelled. Those left alternate, each a change.
     fn send(s: *Sim, o: u32, level: Level, when: u64) void {
         const out = &s.outputs[o];
+        out.driven = level;
         while (out.last != none and s.queue.events.items[out.last].when >= when) {
             s.queue.cancel(out.last);
             out.last = s.queue.events.items[out.last].earlier;

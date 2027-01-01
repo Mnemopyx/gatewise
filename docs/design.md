@@ -97,9 +97,26 @@ Spare gates are shared across a board, so the fewest chips for each block need n
 
 An agent may choose and simulate mappings over MCP. Whether one matches is for Gatewise to say, not the agent.
 
+## What an input keeps
+
+**Decided (2027-01-01).** An input does not keep the wire's state, of which there are eight, but what the node samples of it, and whether its change may have been an edge. A gate that would not change is not woken; for one that is, sampling and logic must be very fast.
+
+- A node's inputs are bits in a few words (`src/sim/pins.zig`), 32 inputs at most. Delivery changes a bit, and decides there and then whether the node wakes.
+- A sampling point is what wakes a node, and the program it then runs. What wakes it is a set of inputs that matter when they rise and one of those that matter when they fall, so that a flip-flop sleeps through its data and the other edge of its clock.
+- While an input holds a gate, as a low one does a NAND, no other input wakes it.
+- To or from an unknown level there may have been an edge: the program is told that it is not sure.
+
 ## Speed
 
-Rings of inverters with delays of 5 to 15 ns at 1 ps, one thread, 2027-01-01: 65 to 140 ns for each change of an output, from 100 nodes to a million (`zig build bench`), and about the same in Chromium. That is some 14 million changes a second at up to 10,000 nodes. A computer of a thousand changes in each cycle of a 1 MHz clock would run about 70 times slower than the real one.
+`zig build bench`, one thread, 1 ps, 2027-01-01. The clocked circuit has a flip-flop in each eight nodes, gates up to ten deep, wires with delays, and a 1 MHz clock.
+
+| | 1,000 nodes | 10,000 | 100,000 |
+|---|---|---|---|
+| Rings, all switching: a change | 50-60 ns | 50-60 ns | 100 ns |
+| Clocked: a change | 145 ns | 150 ns | 220 ns |
+| Clocked: slower than real | 33 times | 300 times | 3,000 times |
+
+In the clocked circuit 3.1 inputs are reached for each change, and 1.5 nodes woken. Of some 500 instructions for a change, sampling and logic are about a tenth; most of the rest is the queue.
 
 ## Changing a simulation that runs
 

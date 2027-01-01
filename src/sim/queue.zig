@@ -23,11 +23,13 @@ pub const Event = struct {
 pub const Queue = struct {
     /// 16 ns of 1 ps: what gates and wires of standard ICs mostly take.
     pub const span = 1 << 14;
+    const words = span / 64;
 
     events: std.ArrayList(Event) = .empty,
     free: u32 = none,
     lists: *[span]u32,
-    used: *[span / 64]u64,
+    /// A bit for each list that has any.
+    used: *[words]u64,
     far: Far = .empty,
     /// The quantum last taken. All events are after it.
     now: u64 = 0,
@@ -42,7 +44,7 @@ pub const Queue = struct {
     pub fn init(gpa: Allocator) Allocator.Error!Queue {
         const lists = try gpa.create([span]u32);
         errdefer gpa.destroy(lists);
-        const used = try gpa.create([span / 64]u64);
+        const used = try gpa.create([words]u64);
         @memset(lists, none);
         @memset(used, 0);
         return .{ .lists = lists, .used = used };
@@ -93,20 +95,18 @@ pub const Queue = struct {
     pub fn next(q: *const Queue) ?u64 {
         const far: ?u64 = if (q.far.peek()) |d| d.when else null;
         const start: usize = @intCast((q.now + 1) % span);
-        const words = span / 64;
-        // The first word is looked at twice: from `start`, and up to it.
-        for (0..words + 1) |i| {
-            const w = (start / 64 + i) % words;
-            var bits = q.used[w];
-            const below = (@as(u64, 1) << @intCast(start % 64)) - 1;
-            if (i == 0) bits &= ~below;
-            if (i == words) bits &= below;
-            if (bits == 0) continue;
-            const slot = w * 64 + @ctz(bits);
-            const near = q.now + 1 + (slot + span - start) % span;
-            return if (far) |f| @min(near, f) else near;
-        }
-        return far;
+        const slot = q.usedFrom(start) orelse q.usedFrom(0) orelse return far;
+        const near = q.now + 1 + (slot + span - start) % span;
+        return if (far) |f| @min(near, f) else near;
+    }
+
+    /// The first slot with a list, from `start` on.
+    fn usedFrom(q: *const Queue, start: usize) ?usize {
+        const bits = q.used[start / 64] >> @intCast(start % 64);
+        if (bits != 0) return start + @ctz(bits);
+        var w = start / 64 + 1;
+        while (w < words) : (w += 1) if (q.used[w] != 0) return w * 64 + @ctz(q.used[w]);
+        return null;
     }
 
     /// Goes to quantum `when`, which must not be past `next`, and gives the
