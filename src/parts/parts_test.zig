@@ -102,10 +102,11 @@ test "pins are inherited, not repeated" {
     try std.testing.expect(!root.find("74HC138").?.sharesPins(root.find("74HC161").?));
 }
 
-test "a pin that passes goes to another, and no other kind does" {
+test "a pin that passes goes to another, and pulls are of inputs and outputs" {
     for (root.all) |*t| for (t.pins, 0..) |p, i| {
-        try expectEqual(p.role == .pass, p.conductor != 0);
-        if (p.role != .pass) continue;
+        if (p.pull != .none) try std.testing.expect(p.pull != .unknown and (p.role == .in or p.role == .out));
+        if (p.conductor == 0) continue;
+        try expectEqual(.passive, p.role);
         const other = for (t.pins, 0..) |x, k| {
             if (k != i and x.conductor == p.conductor) break x;
         } else return error.LeadsNowhere;

@@ -37,9 +37,14 @@ pub const Design = struct {
 
     /// The netlist must outlive it, and stay where it is.
     pub fn init(gpa: Allocator, n: *const netlist.Netlist) Error!Design {
+        return initWith(gpa, n, parts.all);
+    }
+
+    /// With types other than Gatewise's own, which must outlive it too.
+    pub fn initWith(gpa: Allocator, n: *const netlist.Netlist, library: []const parts.Type) Error!Design {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         errdefer arena.deinit();
-        var m: Maker = .{ .a = arena.allocator(), .n = n, .b = .init(gpa) };
+        var m: Maker = .{ .a = arena.allocator(), .n = n, .library = library, .b = .init(gpa) };
         defer m.b.deinit();
         try m.types();
         try m.passes();
@@ -127,6 +132,7 @@ fn only(e: sim.Builder.Error) Allocator.Error {
 const Maker = struct {
     a: Allocator,
     n: *const netlist.Netlist,
+    library: []const parts.Type,
     b: sim.Builder,
     /// By the netlist's index, both.
     made: []Made = &.{},
@@ -178,7 +184,7 @@ const Maker = struct {
                 .ic => |name| name,
                 else => continue,
             };
-            const t = parts.find(name) orelse {
+            const t = parts.findIn(m.library, name) orelse {
                 try m.problem(name, "there is no type {s}", .{name});
                 continue;
             };
@@ -259,7 +265,7 @@ const Maker = struct {
         for (m.n.nets, 0..) |net, i| for (net.pins) |pin| {
             const t = m.made[pin.part].type orelse continue;
             const p = t.pins[t.find(pin.name) orelse continue];
-            if (p.role != .pass) continue;
+            if (p.conductor == 0) continue;
             const e = try on.getOrPut(m.a, .{ pin.part, p.conductor });
             if (!e.found_existing) {
                 e.value_ptr.* = @intCast(i);
@@ -322,11 +328,16 @@ const Maker = struct {
             }
             made.named[k] = pin.name;
             const role = t.pins[k].role;
+            switch (t.pins[k].pull) {
+                .high => d.up = true,
+                .low => d.down = true,
+                .none, .unknown => {},
+            }
             var nth: usize = 0;
             for (t.pins[0..k]) |x| nth += @intFromBool(x.role == role);
             switch (role) {
                 .in => for (made.in[nth]) |x| if (x) |to| try d.inputs.append(m.a, to),
-                .pass => {},
+                .passive, .nc => {},
                 .out => if (supply) |s| {
                     try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, s.name });
                 } else {
@@ -461,13 +472,26 @@ const Maker = struct {
             try m.problem(name, "there is no net {s}, and no word of nets {s}0, {s}1 and so on", .{ name, name, name });
     }
 
-    /// Inputs, and the pins a chip is powered by, on no net at all. What
-    /// passes may lead to nothing.
+    /// Inputs, and the pins a chip is powered by, on no net at all. An
+    /// input with a pull of its own has its level from that.
     fn loose(m: *Maker) Allocator.Error!void {
-        for (m.n.parts, m.made) |p, made| {
+        for (m.n.parts, m.made, 0..) |p, made, i| {
             const t = made.type orelse continue;
+            var nth: usize = 0;
             for (t.pins, made.named) |pin, named| {
-                if (pin.role != .out and pin.role != .pass and named == null) try m.problem(p.name, "{s}.{s} is on no net", .{ p.name, pin.names[0] });
+                defer nth += @intFromBool(pin.role == .in);
+                if (named != null) continue;
+                switch (pin.role) {
+                    .out, .passive, .nc => continue,
+                    .in, .vcc, .gnd => {},
+                }
+                if (pin.role != .in or pin.pull == .none) {
+                    try m.problem(p.name, "{s}.{s} is on no net", .{ p.name, pin.names[0] });
+                    continue;
+                }
+                const held = m.b.join(&.{}, pin.pull) catch |e| return only(e);
+                try m.owners.append(m.a, .{ .part = .{ .index = @intCast(i) } });
+                for (made.in[nth]) |x| if (x) |to| m.b.connect(held, to, 0) catch |e| return only(e);
             }
         }
     }

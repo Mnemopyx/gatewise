@@ -108,6 +108,12 @@ These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so doe
 
 The nets on both sides of such a pass-through are one net under two names: what drives, pulls or supplies the one does so for the other, with no delay between. A pin that leads to nothing is no mistake.
 
+## Pins of other kinds
+
+- **An input with a pull inside the part** may be left on no net. On a net that nothing drives, it is that net's pull.
+- **A pin that is not connected (NC)** may have a net on it, which ends there.
+- **A passive pin,** such as the end of a resistor, neither drives nor reads.
+
 ## Mistakes
 
 Mistakes do not stop the reader: each is told with its line and column, and the rest is read.

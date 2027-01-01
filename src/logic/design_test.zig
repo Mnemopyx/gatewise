@@ -476,6 +476,68 @@ test "nets joined by pins that pass are one net" {
     try l.expectConflicts("BUS: in quantum 305000, T1.Y drives it low and T2.Y high\n");
 }
 
+/// An inverter and a buffer that only pulls low, with pulls inside, and two
+/// pins more. No such part is made.
+const odd: parts.Type = .{ .name = "odd", .pins = &.{
+    .{ .id = 1, .names = &.{"Y"}, .role = .out },
+    .{ .id = 2, .names = &.{"A"}, .role = .in, .pull = .high },
+    .{ .id = 3, .names = &.{"X"}, .role = .nc },
+    .{ .id = 4, .names = &.{"P"}, .role = .passive },
+}, .body = .{ .gate = sim.kinds.inverter } };
+const down: parts.Type = .{ .name = "down", .pins = &.{
+    .{ .id = 1, .names = &.{"Y"}, .role = .out },
+    .{ .id = 2, .names = &.{"A"}, .role = .in, .pull = .low },
+}, .body = .{ .gate = sim.kinds.inverter } };
+const let_go: parts.Type = .{ .name = "lets", .pins = &.{
+    .{ .id = 1, .names = &.{"Y"}, .role = .out, .pull = .high },
+    .{ .id = 2, .names = &.{"A"}, .role = .in },
+    .{ .id = 3, .names = &.{"EN"}, .role = .in },
+}, .body = .{ .gate = sim.kinds.tristate } };
+
+test "pulls inside a part, pins that go nowhere, and passive ones" {
+    var n = try netlist.read(gpa,
+        \\G1 odd
+        \\G2 down
+        \\G3 odd
+        \\G4 odd
+        \\G5 odd
+        \\T1 lets
+        \\net Y1 G1.Y
+        \\net Y2 G2.Y
+        \\net OPEN G3.A G3.X G4.X G4.P G1.P
+        \\net Y3 G3.Y
+        \\net FAR G4.Y G3.P
+        \\net IN in G4.A
+        \\net BOTH G5.A pull=down
+        \\net OUT T1.Y
+        \\net D in T1.A
+        \\net EN in T1.EN
+        \\drive IN 0
+        \\drive D 0
+        \\drive EN 0
+    );
+    defer n.deinit();
+    var d: Design = try .initWith(gpa, &n, &.{ odd, down, let_go });
+    defer d.deinit();
+    // Only the net that is pulled both ways is told of.
+    try expectEqual(1, d.problems.len);
+    try expectEqualStrings("BOTH is pulled up and down: a logical net is unknown then while nothing drives it", d.problems[0].text);
+    try d.sim.run(10);
+    for ([_]struct { []const u8, sim.Level }{
+        // On no net, pulled up and down.
+        .{ "Y1", .low },
+        .{ "Y2", .high },
+        // On one that nothing drives.
+        .{ "OPEN", .high },
+        .{ "Y3", .low },
+        // Driven, the pull counts for nothing; and NC and passive pins join
+        // nothing.
+        .{ "IN", .low },
+        .{ "FAR", .high },
+        .{ "OUT", .high },
+    }) |x| try expectEqual(x[1], d.levelOf(d.find(x[0]).?));
+}
+
 test "supplies joined with what they should not be" {
     var l: Loaded = try .init(gpa,
         \\supply P 5V

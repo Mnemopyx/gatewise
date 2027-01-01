@@ -18,7 +18,7 @@ pub const Type = struct {
         /// its output. How long it takes is the design's to say.
         gate: sim.Kind,
         chip: Chip,
-        /// Only joins the nets on its pins that pass.
+        /// Does nothing but join nets, if that.
         passive,
     },
 
@@ -73,9 +73,12 @@ pub const Pin = struct {
     /// Of one with pins through the board; 0 where there is none.
     number: u8 = 0,
     role: Role,
-    /// Of a pin that passes: all with the same number, not 0, are one piece
-    /// of metal, and the nets on them one net.
+    /// Of a passive pin: all with the same number, not 0, are one piece of
+    /// metal, and the nets on them one net.
     conductor: u8 = 0,
+    /// What a resistor inside pulls it to: `.high`, `.low` or `.none`. It
+    /// holds the pin where no net is on it, and a net that nothing drives.
+    pull: sim.Level = .none,
     tags: Tags = .{},
 
     /// What a diagram is to show at the pin. It changes nothing in a
@@ -95,8 +98,20 @@ pub const Pin = struct {
         open_drain: bool = false,
     };
 
-    /// `pass` neither drives nor reads. Any type may have such pins.
-    pub const Role = enum { in, out, vcc, gnd, pass };
+    /// Any type may have pins of any of these.
+    pub const Role = enum {
+        in,
+        out,
+        /// The supply it is powered by, and ground.
+        vcc,
+        gnd,
+        /// Neither drives nor reads: the end of a resistor, a contact. With a
+        /// `conductor` it passes to others.
+        passive,
+        /// Goes to nothing inside. A net may be on it, as boards do to get
+        /// past a chip, and does not go on from there.
+        nc,
+    };
 };
 
 pub const Chip = struct {
@@ -126,7 +141,11 @@ pub const all: []const Type = @import("gates.zig").all ++ [_]Type{
 };
 
 pub fn find(name: []const u8) ?*const Type {
-    for (all) |*t| if (std.mem.eql(u8, t.name, name)) return t;
+    return findIn(all, name);
+}
+
+pub fn findIn(library: []const Type, name: []const u8) ?*const Type {
+    for (library) |*t| if (std.mem.eql(u8, t.name, name)) return t;
     return null;
 }
 
