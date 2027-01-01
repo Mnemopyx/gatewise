@@ -22,8 +22,9 @@ pub const Event = struct {
 
 pub const Queue = struct {
     pub const nothing = none;
-    /// 16 ns of 1 ps: what gates and wires of standard ICs mostly take.
-    pub const span = 1 << 14;
+    /// 32 ns of 1 ps: what standard ICs and their wires mostly take. What is
+    /// further off costs about a third more for each change, by the heap.
+    pub const span = 1 << 15;
     const words = span / 64;
 
     events: std.ArrayList(Event) = .empty,

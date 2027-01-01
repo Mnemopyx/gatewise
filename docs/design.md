@@ -242,6 +242,22 @@ Three chips are modelled by hand in this way (`src/parts`), to learn what a comp
 
 In the clocked circuit 3.1 inputs are reached for each change, and 1.5 nodes woken. Of some 500 instructions for a change, sampling and logic are about a tenth; most of the rest is the queue.
 
+The queue is a timing wheel, a list for each of the next 32,768 quanta and a bit for each that has any, and a heap for what is further off. The loop goes from one quantum with something due to the next, never through the empty ones, but finding the next is not free. By replaying the queue's work of a run alone (2027-01-01), for a change in the clocked circuit:
+
+| | 1,000 nodes | 10,000 | 100,000 |
+|---|---|---|---|
+| All of it | 158 ns | 167 ns | 243 ns |
+| The queue | 103 ns | 69 ns | 41 ns |
+| of that, finding the next quantum | 47 ns | 14 ns | 2 ns |
+
+Alone it overlaps with nothing else, so these are at most what could be saved. Tried in the whole simulation:
+
+- **A wheel of 32 ns and not 16:** with delays as those of chips, 12 to 32 ns, 160 ns and not 200; as before with those of gates. Taken.
+- **One more level of bits over the quanta in use:** no difference.
+- **Slots of 4 to 256 quanta, each a sorted list,** so that the heap is hardly needed: no faster with 1,000 nodes, up to three times slower with 100,000.
+
+So what is left to gain is in fewer events: components compiled whole, and paths that are not active.
+
 ## Changing a simulation that runs
 
 **Decided (2027-01-01).** Simulations are compiled, and changing a limited part should not mean compiling all of it again.
