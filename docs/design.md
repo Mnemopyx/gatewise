@@ -232,6 +232,10 @@ Three chips are modelled by hand in this way (`src/parts`), to learn what a comp
 
 ## Speed
 
+**Decided (2027-01-01).** Speed is one of the things that set Gatewise apart, as other simulators pay it little attention.
+
+Proposed: what is claimed is measured, against named simulators in named versions, on the same real designs with the same results, and can be run by anyone.
+
 `zig build bench`, one thread, 1 ps, 2027-01-01. The clocked circuit has a flip-flop in each eight nodes, gates up to ten deep, wires with delays, and a 1 MHz clock.
 
 | | 1,000 nodes | 10,000 | 100,000 |
