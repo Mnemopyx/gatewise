@@ -19,6 +19,8 @@ pub const Design = struct {
     nets: []const Net,
     /// What each output of the simulation belongs to.
     owners: []const Owner,
+    /// By the index of a part, if it is one with configurations.
+    configured: []const ?Configured,
     /// Besides those the netlist has itself; in the order of its text.
     problems: []const netlist.Problem,
 
@@ -32,6 +34,8 @@ pub const Design = struct {
     /// By index in the netlist. A pin is called what the netlist calls it,
     /// `id` is its type's; it has neither where no net has it.
     pub const Owner = union(enum) { part: struct { index: u32, pin: []const u8 = "", id: u16 = 0 }, net: u32 };
+
+    const Configured = struct { type: *const parts.Type, node: sim.NodeId };
 
     pub const Error = Allocator.Error;
 
@@ -54,6 +58,12 @@ pub const Design = struct {
         try m.loose();
         try m.shown();
         netlist.Problem.sort(m.problems.items);
+        const configured = try m.a.alloc(?Configured, m.made.len);
+        for (m.made, configured) |made, *c| {
+            c.* = null;
+            const t = made.type orelse continue;
+            if (t.configurations.len > 0) c.* = .{ .type = t, .node = @fromBackingInt(made.first) };
+        }
         var s = m.b.build() catch |e| return only(e);
         errdefer s.deinit();
         for (m.driven.items) |x| try s.set(x.output, x.level, x.when);
@@ -62,6 +72,7 @@ pub const Design = struct {
             .sim = s,
             .nets = nets,
             .owners = m.owners.items,
+            .configured = configured,
             .problems = m.problems.items,
             .arena = arena,
         };
@@ -93,6 +104,16 @@ pub const Design = struct {
         return d.sim.levelOf(d.nets[net].output);
     }
 
+    /// The configuration a part is in, for which way its pins go; null if it
+    /// has none, or it is not known which.
+    pub fn configurationOf(d: *const Design, part: u32) ?*const parts.Type.Configuration {
+        const c = d.configured[part] orelse return null;
+        const which = d.sim.configuration(c.node);
+        const all = c.type.configurations;
+        if (which == all.len) return null;
+        return &all[if (which < all.len) which else which - all.len - 1];
+    }
+
     /// From outside, on a net that is an `in`; `.none` lets go of it.
     /// `when` is a quantum to come.
     pub fn set(d: *Design, net: u32, level: Level, when: u64) Error!void {
@@ -111,6 +132,25 @@ pub const Design = struct {
             try d.tellOwner(c.high, out);
             try out.writeAll(" high\n");
         };
+    }
+
+    /// Writes the nets that went from one output to another, or had two at
+    /// once: the shortest time that nothing drove between them, and the
+    /// longest that both did, in quanta.
+    pub fn tellTurns(d: *const Design, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        for (d.netlist.nets, d.nets, 0..) |x, net, i| if (d.sim.turnsOf(net.output)) |t| {
+            if (d.owners[@backingInt(net.output)].net != i) continue;
+            if (t.shortest_gap) |g| try d.tellSpan(x.name, "free", g, out);
+            if (t.longest_overlap) |o| try d.tellSpan(x.name, "driven twice", o, out);
+        };
+    }
+
+    fn tellSpan(d: *const Design, net: []const u8, what: []const u8, s: sim.Span, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        try out.print("{s}: {s} for {d} from quantum {d}, from ", .{ net, what, s.quanta, s.when });
+        try d.tellOwner(@fromBackingInt(s.from), out);
+        try out.writeAll(" to ");
+        try d.tellOwner(@fromBackingInt(s.to), out);
+        try out.writeAll("\n");
     }
 
     fn tellOwner(d: *const Design, o: sim.Output, out: *std.Io.Writer) std.Io.Writer.Error!void {
@@ -152,6 +192,8 @@ const Maker = struct {
         /// What is behind its pins, those of each role in their order.
         in: []parts.Behind = &.{},
         out: []sim.Output = &.{},
+        /// The first node of a chip.
+        first: u32 = 0,
         /// By index in the type's pins: what the netlist calls those that
         /// are on a net.
         named: []?[]const u8 = &.{},
@@ -191,8 +233,8 @@ const Maker = struct {
             };
             made.* = .{
                 .type = t,
-                .in = try m.a.alloc(parts.Behind, t.count(.in)),
-                .out = try m.a.alloc(sim.Output, t.count(.out)),
+                .in = try m.a.alloc(parts.Behind, t.inputs()),
+                .out = try m.a.alloc(sim.Output, t.outputs()),
                 .named = try m.a.alloc(?[]const u8, t.pins.len),
             };
             @memset(made.named, null);
@@ -238,6 +280,7 @@ const Maker = struct {
             if (!sameBoth(p)) try m.problem(p.name, "{s} is a chip, and takes the same time to rise and to fall: delay=", .{p.name});
             @memset(delays, if (p.rise orelse p.fall) |w| try m.quanta(w) else usual);
         }
+        made.first = @intCast(m.b.nodes.items.len);
         c.build(&m.b, delays, made.in, made.out) catch |e| return only(e);
     }
 
@@ -335,17 +378,18 @@ const Maker = struct {
                 .hold => d.hold = true,
                 .none => {},
             }
-            var nth: usize = 0;
-            for (t.pins[0..k]) |x| nth += @intFromBool(x.role == role);
+            if (role.reads()) for (made.in[t.inputsBefore(k)]) |x| if (x) |to| try d.inputs.append(m.a, to);
             switch (role) {
-                .in => for (made.in[nth]) |x| if (x) |to| try d.inputs.append(m.a, to),
-                .passive, .nc => {},
-                .out => if (supply) |s| {
-                    try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, s.name });
+                .in, .passive, .nc => {},
+                // One that is an input too may be on a supply for as long as
+                // it is one: then it is a conflict when it drives.
+                .out, .io => if (supply != null and role == .out) {
+                    try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, supply.?.name });
                 } else {
-                    try d.drivers.append(m.a, made.out[nth]);
-                    if (t.pins[k].weak) m.b.weaken(made.out[nth]);
-                    const owner = &m.owners.items[@backingInt(made.out[nth])].part;
+                    const out = made.out[t.outputsBefore(k)];
+                    try d.drivers.append(m.a, out);
+                    if (t.pins[k].weak) m.b.weaken(out);
+                    const owner = &m.owners.items[@backingInt(out)].part;
                     owner.pin = pin.name;
                     owner.id = t.pins[k].id;
                 },
@@ -491,14 +535,25 @@ const Maker = struct {
     fn loose(m: *Maker) Allocator.Error!void {
         for (m.n.parts, m.made, 0..) |p, made, i| {
             const t = made.type orelse continue;
-            var nth: usize = 0;
             for (made.named, 0..) |named, k| {
                 const pin = t.pin(k);
-                defer nth += @intFromBool(pin.role == .in);
                 if (named != null) continue;
                 switch (pin.role) {
                     .out, .passive, .nc => continue,
-                    .in, .vcc, .gnd => {},
+                    .in, .io, .vcc, .gnd => {},
+                }
+                if (pin.role == .io) {
+                    // It may never be an input, and so is no mistake. What
+                    // it reads is what it drives itself, or its pull.
+                    const level: Level = switch (pin.pull) {
+                        .up => .high,
+                        .down => .low,
+                        .none, .hold => .none,
+                    };
+                    const alone = m.b.join(&.{made.out[t.outputsBefore(k)]}, level) catch |e| return only(e);
+                    try m.owners.append(m.a, .{ .part = .{ .index = @intCast(i) } });
+                    for (made.in[t.inputsBefore(k)]) |x| if (x) |to| m.b.connect(alone, to, 0) catch |e| return only(e);
+                    continue;
                 }
                 if (pin.role != .in or pin.pull == .none) {
                     try m.problem(p.name, "{s}.{s} is on no net", .{ p.name, pin.names[0] });
@@ -508,7 +563,7 @@ const Maker = struct {
                 if (pin.pull == .hold) continue;
                 const held = m.b.join(&.{}, .of(pin.pull == .up)) catch |e| return only(e);
                 try m.owners.append(m.a, .{ .part = .{ .index = @intCast(i) } });
-                for (made.in[nth]) |x| if (x) |to| m.b.connect(held, to, 0) catch |e| return only(e);
+                for (made.in[t.inputsBefore(k)]) |x| if (x) |to| m.b.connect(held, to, 0) catch |e| return only(e);
             }
         }
     }

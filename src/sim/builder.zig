@@ -15,8 +15,17 @@ pub const Kind = struct {
     inputs: u32,
     outputs: u32,
     wake: pins.Wake,
+    /// Of a node that changes its roles: what wakes it in its other
+    /// configurations. It goes from one to another with `Sim.configure`.
+    more: []const pins.Wake = &.{},
+    /// The configuration it starts in: 0 for `wake`, and then `more`.
+    starts: u16 = 0,
     /// Words of state.
     state: u32 = 0,
+
+    fn point(k: *const Kind, which: usize) Sim.Point {
+        return .{ .program = k.program, .wake = if (which == 0) k.wake else k.more[which - 1], .which = @intCast(which) };
+    }
 };
 
 /// How long an output takes to go high, and low, in quanta.
@@ -80,6 +89,7 @@ pub const Builder = struct {
     pub fn add(b: *Builder, kind: Kind, delays: Delays) Error!Node {
         if (delays.rise == 0 or delays.fall == 0) return error.NoDelay;
         if (kind.inputs > @bitSizeOf(pins.Mask)) return error.TooManyInputs;
+        const first = try b.pointsOf(kind);
         const node: Node = .{
             .id = @fromBackingInt(@intCast(b.nodes.items.len)),
             .first_input = @intCast(b.wires.items.len),
@@ -89,7 +99,7 @@ pub const Builder = struct {
             .pins = .{},
             .first_output = node.first_output,
             .first_state = @intCast(b.states.items.len),
-            .point = try b.indexOf(.{ .program = kind.program, .wake = kind.wake }),
+            .point = first + kind.starts,
         });
         for (0..kind.inputs) |i| try b.owners.append(b.gpa, .{ .node = @backingInt(node.id), .pin = @as(pins.Mask, 1) << @intCast(i) });
         try b.wires.appendNTimes(b.gpa, null, kind.inputs);
@@ -103,10 +113,16 @@ pub const Builder = struct {
         @memcpy(b.states.items[b.nodes.items[@backingInt(node.id)].first_state..][0..words.len], words);
     }
 
-    fn indexOf(b: *Builder, point: Sim.Point) Error!u16 {
-        for (b.points.items, 0..) |p, i| if (std.meta.eql(p, point)) return @intCast(i);
-        try b.points.append(b.gpa, point);
-        return @intCast(b.points.items.len - 1);
+    /// Where its points begin, which are together.
+    fn pointsOf(b: *Builder, kind: Kind) Error!u16 {
+        const n = 1 + kind.more.len;
+        const have = b.points.items;
+        next: for (0..have.len -| kind.more.len) |i| {
+            for (have[i..][0..n], 0..) |p, k| if (!std.meta.eql(p, kind.point(k))) continue :next;
+            return @intCast(i);
+        }
+        for (0..n) |k| try b.points.append(b.gpa, kind.point(k));
+        return @intCast(b.points.items.len - n);
     }
 
     pub fn setDelays(b: *Builder, output: sim.Output, delays: Delays) Error!void {

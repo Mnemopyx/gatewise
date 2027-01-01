@@ -39,7 +39,7 @@ pub fn write(gpa: std.mem.Allocator, n: *const Netlist, entity: []const u8, stim
             const t = parts.find(n.parts[pin.part].kind.ic).?;
             const k = t.find(pin.name).?;
             on[pin.part][k] = @intCast(i);
-            if (t.pins[k].role != .out) continue;
+            if (!t.pins[k].role.drives()) continue;
             drivers += 1;
             if (n.parts[pin.part].start) |l| start = if (l) '1' else '0';
         }
@@ -55,7 +55,7 @@ pub fn write(gpa: std.mem.Allocator, n: *const Netlist, entity: []const u8, stim
         if (t.body == .chip) {
             try out.print("u{d} : entity work.hc{s} port map (", .{ i, t.name[4..] });
             var comma: []const u8 = "";
-            for ([_]parts.Pin.Role{ .in, .out }) |role| for (t.pins, pins) |pin, net| if (pin.role == role) {
+            for ([_]parts.Pin.Role{ .in, .out, .io }) |role| for (t.pins, pins) |pin, net| if (pin.role == role) {
                 try out.print("{s}{s}", .{ comma, if (net) |x| n.nets[x].name else "open" });
                 comma = ", ";
             };

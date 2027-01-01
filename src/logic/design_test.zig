@@ -227,7 +227,7 @@ test "every gate by its name" {
         var text: std.Io.Writer.Allocating = .init(gpa);
         defer text.deinit();
         try text.writer.print("G1 {s}\nnet Y G1.Y\n", .{g.name});
-        const inputs = g.count(.in);
+        const inputs = g.inputs();
         for (g.pins) |p| if (p.role == .in) try text.writer.print("net {s}1 in G1.{s}\n", .{ p.names[0], p.names[0] });
         const op = g.name[0 .. g.name.len - 1];
         const inverts = op[0] == 'n' or op[0] == 'x' and op[1] == 'n';
@@ -536,6 +536,97 @@ test "pulls inside a part, pins that go nowhere, and passive ones" {
         .{ "FAR", .high },
         .{ "OUT", .high },
     }) |x| try expectEqual(x[1], d.levelOf(d.find(x[0]).?));
+}
+
+test "a transceiver between two buses is turned round" {
+    var l: Loaded = try .init(gpa,
+        \\supply VCC 5V
+        \\supply GND 0V
+        \\U1 74HC245
+        \\N1 inverter
+        \\net VCC U1.VCC
+        \\net GND U1.GND U1.A3
+        \\net DIR in U1.DIR
+        \\net OE  in U1.OE
+        \\net X   in U1.A1
+        \\net Y   in U1.B1 N1.A
+        \\net NY  N1.Y
+        \\drive DIR 1 0@200ns
+        \\drive OE 0 1@400ns
+        \\drive X 1 0@100ns z@150ns
+        \\drive Y z 1@250ns z@500ns
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    const u1_part: u32 = 0;
+    try expectEqual(null, l.d.configurationOf(u1_part));
+    for ([_]struct { []const u8, u64, sim.Level, []const u8 }{
+        // At first A1 may still be driven by the chip itself.
+        .{ "Y", 39, .unknown, "A to B" },
+        .{ "Y", 40, .high, "A to B" },
+        .{ "Y", 114, .high, "A to B" },
+        .{ "Y", 115, .low, "A to B" },
+        // The bus is left to float, and what it passes on is not known.
+        .{ "Y", 166, .unknown, "A to B" },
+        .{ "Y", 226, .none, "B to A" },
+        .{ "X", 264, .unknown, "B to A" },
+        .{ "X", 265, .high, "B to A" },
+        .{ "X", 426, .none, "isolation" },
+        .{ "Y", 490, .high, "isolation" },
+        .{ "Y", 501, .none, "isolation" },
+    }) |x| {
+        try expectEqual(x[2], try l.at(x[0], x[1] * 1000));
+        try std.testing.expectEqualStrings(x[3], l.d.configurationOf(u1_part).?.name);
+    }
+    // The chip drives X from 223 ns, 73 after the world let go of it. Y it
+    // lets go of at 225, 25 before the world takes it, and at 425 X.
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try l.d.tellTurns(&out.writer);
+    try expectEqualStrings(
+        \\GND: driven twice for 202000 from quantum 223000, from the world outside to U1.A3
+        \\X: free for 73000 from quantum 150000, from the world outside to U1.A1
+        \\Y: free for 25000 from quantum 225000, from U1.B1 to the world outside
+        \\
+    , out.written());
+    // A3 may be on a supply while it is an input, and was not always.
+    try expectEqual(.low, try l.at("GND", 600_000));
+}
+
+test "a bus is turned too soon" {
+    var l: Loaded = try .init(gpa,
+        \\supply VCC 5V
+        \\supply GND 0V
+        \\U1 74HC245
+        \\T1 tristate delay=10ns
+        \\net VCC U1.VCC
+        \\net GND U1.GND U1.OE
+        \\net DIR in U1.DIR
+        \\net A   in U1.A1
+        \\net BUS U1.B1 T1.Y
+        \\net D   in T1.A
+        \\net EN  in T1.EN
+        \\drive DIR 1 0@200ns 1@400ns
+        \\drive A 1 z@210ns 1@450ns
+        \\drive D 1
+        \\drive EN 0 1@200ns 0@400ns
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    _ = try l.at("BUS", 600_000);
+    // The chip lets go 25 ns after DIR, and the other drives after 10. They
+    // agree, and so it is no conflict, but it is an overlap of 15. On the way
+    // back there are 13 ns between them.
+    try l.expectConflicts("");
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try l.d.tellTurns(&out.writer);
+    try expectEqualStrings(
+        \\A: free for 13000 from quantum 210000, from the world outside to U1.A1
+        \\BUS: free for 13000 from quantum 410000, from T1.Y to U1.B1
+        \\BUS: driven twice for 15000 from quantum 210000, from U1.B1 to T1.Y
+        \\
+    , out.written());
 }
 
 test "a bus that is held, and a pull that is switched" {

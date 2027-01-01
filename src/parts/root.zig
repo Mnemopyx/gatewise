@@ -24,6 +24,20 @@ pub const Type = struct {
         /// Does nothing but join nets, if that.
         passive,
     },
+    /// Of a part with pins that are inputs at one time and outputs at
+    /// another: the ways it can be. `Chip.build` adds the node first whose
+    /// `Kind.more` has the same ones, in this order, then one for when it is
+    /// not known which, and then maybe theirs again for while it still lets
+    /// go of what it drove before.
+    configurations: []const Configuration = &.{},
+
+    /// The IDs of those of its `io` pins that are inputs in it, and those
+    /// that are outputs. Any others are neither.
+    pub const Configuration = struct {
+        name: []const u8,
+        in: []const u16 = &.{},
+        out: []const u16 = &.{},
+    };
 
     pub const Added = struct { id: u16, tags: Pin.Tags = .{}, pull: Pin.Pull = .none };
 
@@ -78,9 +92,25 @@ pub const Type = struct {
         return null;
     }
 
-    pub fn count(t: *const Type, role: Pin.Role) usize {
+    /// How many pins are inputs, if not always.
+    pub fn inputs(t: *const Type) usize {
+        return t.inputsBefore(t.pins.len);
+    }
+
+    pub fn outputs(t: *const Type) usize {
+        return t.outputsBefore(t.pins.len);
+    }
+
+    /// Which of the inputs the pin with that index is.
+    pub fn inputsBefore(t: *const Type, index: usize) usize {
         var n: usize = 0;
-        for (t.pins) |p| n += @intFromBool(p.role == role);
+        for (t.pins[0..index]) |p| n += @intFromBool(p.role.reads());
+        return n;
+    }
+
+    pub fn outputsBefore(t: *const Type, index: usize) usize {
+        var n: usize = 0;
+        for (t.pins[0..index]) |p| n += @intFromBool(p.role.drives());
         return n;
     }
 };
@@ -138,6 +168,9 @@ pub const Pin = struct {
     pub const Role = enum {
         in,
         out,
+        /// Either of these, or neither: which, goes by the configuration
+        /// that the part is in (`Type.configurations`).
+        io,
         /// The supply it is powered by, and ground.
         vcc,
         gnd,
@@ -147,6 +180,14 @@ pub const Pin = struct {
         /// Goes to nothing inside. A net may be on it, as boards do to get
         /// past a chip, and does not go on from there.
         nc,
+
+        pub fn reads(r: Role) bool {
+            return r == .in or r == .io;
+        }
+
+        pub fn drives(r: Role) bool {
+            return r == .out or r == .io;
+        }
     };
 };
 
@@ -158,7 +199,8 @@ pub const Chip = struct {
     /// design's to say, one for all.
     delays: ?[]const f64 = null,
     /// Adds its nodes. `delays` are those of `ways`, in quanta; `in` and `out` are to be
-    /// given what stands behind those pins, in the order of `Type.pins`.
+    /// given what stands behind those pins, in the order of `Type.pins`. A
+    /// pin that is `io` is in both.
     build: *const fn (b: *sim.Builder, delays: []const u32, in: []Behind, out: []sim.Output) sim.Builder.Error!void,
 };
 
@@ -172,6 +214,8 @@ pub const all: []const Type = @import("gates.zig").all ++ [_]Type{
     @import("counter_161.zig").hc,
     @import("register_574.zig").any,
     @import("register_574.zig").hc,
+    @import("transceiver_245.zig").any,
+    @import("transceiver_245.zig").hc,
     @import("inverters.zig").plain,
     @import("inverters.zig").schmitt,
     @import("passive.zig").link,

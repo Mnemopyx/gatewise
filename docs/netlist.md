@@ -95,6 +95,7 @@ net C N3.Y N1.A
 | `74x138`, `74HC138` | `A` `B` `C` `G2A` `G2B` `G1` `Y7` `GND` `Y6` `Y5` `Y4` `Y3` `Y2` `Y1` `Y0` `VCC` |
 | `74x04`, `74x14` | `1A` `1Y` `2A` `2Y` `3A` `3Y` `GND` `4Y` `4A` `5Y` `5A` `6Y` `6A` `VCC` |
 | `74x161`, `74HC161` | `CLR` `CLK` `A` `B` `C` `D` `ENP` `GND` `LOAD` `ENT` `QD` `QC` `QB` `QA` `RCO` `VCC` |
+| `74x245`, `74HC245` | `DIR` `A1` … `A8` `GND` `B8` … `B1` `OE` `VCC` |
 | `74x574`, `74HC574` | `OE` `1D` … `8D` `GND` `CLK` `8Q` … `1Q` `VCC` |
 
 These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so does the number. Names have no mark for what acts when low: `CLR`, `LOAD`, `OE`, `G2A`, `G2B`, and the outputs of the 138. Diagrams are to show it.
@@ -114,6 +115,7 @@ The nets on both sides of a link are one net under two names: what drives, pulls
 ## Pins of other kinds
 
 - **An input with a pull inside the part** may be left on no net. On a net that nothing drives, it is that net's pull.
+- **A pin that is input and output,** as `A1` of a 245, goes on a net like any other, and the chip drives it or reads it as it is told to. It may be on no net. It may also be on a supply, which is a conflict if the chip then drives it the other way.
 - **A pin that is not connected (NC)** may have a net on it, which ends there.
 - **A passive pin,** such as the end of a resistor, neither drives nor reads.
 

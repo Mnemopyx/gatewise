@@ -30,11 +30,14 @@ pub const kinds = @import("kinds.zig");
 /// For checking it against other simulations.
 pub const Circuit = @import("random_circuit.zig").Circuit;
 pub const Mix = @import("random_circuit.zig").Mix;
+pub const Turns = @import("turns.zig").Turns;
+pub const Span = @import("turns.zig").Span;
 
 test {
     _ = @import("level.zig");
     _ = @import("pins.zig");
     _ = @import("queue.zig");
+    _ = @import("turns.zig");
     _ = @import("sim_test.zig");
     _ = @import("random_test.zig");
 }

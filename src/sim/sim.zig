@@ -7,6 +7,7 @@ const Level = @import("level.zig").Level;
 const Pins = @import("pins.zig").Pins;
 const Mask = @import("pins.zig").Mask;
 const Wake = @import("pins.zig").Wake;
+const Turns = @import("turns.zig").Turns;
 const queue = @import("queue.zig");
 const Queue = queue.Queue;
 const none = queue.none;
@@ -57,7 +58,12 @@ pub const Sim = struct {
 
     /// A sampling point: what wakes the nodes that are at it, and what they
     /// then run.
-    pub const Point = struct { program: Program, wake: Wake };
+    pub const Point = struct {
+        program: Program,
+        wake: Wake,
+        /// Which of its kind's configurations it is. Theirs are together.
+        which: u16 = 0,
+    };
 
     pub const OutputState = struct {
         /// What it was last driven to, which its pin may not show yet.
@@ -95,6 +101,16 @@ pub const Sim = struct {
         unsettled: bool = false,
         conflicts: u32 = 0,
         conflict: ?Conflict = null,
+        turns: Turns = .{},
+
+        /// How many drive, and if only one, which.
+        fn turn(n: *Shared, outputs: []const OutputState, t: u64) void {
+            const driving = n.low + n.high + n.unknown;
+            const alone = if (driving != 1) none else for (n.drivers) |d| {
+                if (outputs[d].level != .none) break d;
+            } else unreachable;
+            n.turns.settle(driving, alone, t);
+        }
 
         pub fn count(n: *Shared, l: Level) ?*u32 {
             return switch (l) {
@@ -154,6 +170,7 @@ pub const Sim = struct {
         if (s.failed) return error.OutOfMemory;
         if (!s.started) {
             s.started = true;
+            for (s.shared) |*n| n.turn(s.outputs, 0);
             for (s.shared) |*n| if (n.inConflict()) s.noteConflict(n, 0);
             for (0..s.nodes.len) |i| s.wakeUp(@intCast(i));
             s.runWoken();
@@ -194,6 +211,19 @@ pub const Sim = struct {
     /// `Builder.setState` gave it, or 0.
     pub fn state(s: *Sim, node: NodeId, comptime n: usize) *[n]u32 {
         return s.states[s.nodes[@backingInt(node)].first_state..][0..n];
+    }
+
+    /// The configuration the node is in: 0 for `Kind.wake`, and then those
+    /// of `Kind.more`.
+    pub fn configuration(s: *const Sim, node: NodeId) u16 {
+        return s.points[s.nodes[@backingInt(node)].point].which;
+    }
+
+    /// From now on the node is woken as that configuration says. All its
+    /// inputs are kept up to date in any. Called after `sample`.
+    pub fn configure(s: *Sim, node: NodeId, which: u16) void {
+        const n = &s.nodes[@backingInt(node)];
+        n.point = n.point - s.points[n.point].which + which;
     }
 
     /// Sends a level from the node's output number `n`, after the output's
@@ -243,6 +273,13 @@ pub const Sim = struct {
         return null;
     }
 
+    /// How a net of `Builder.join` went from one output to the next so far.
+    /// Weak ones do not count.
+    pub fn turnsOf(s: *const Sim, net: Output) ?Turns {
+        for (s.shared) |n| if (n.output == @backingInt(net)) return n.turns.at(s.now());
+        return null;
+    }
+
     /// Who is to hear of the output's changes, a bit each: the views it is
     /// seen in, and whatever else watches it. With none, its changes are
     /// counted and no more.
@@ -282,6 +319,7 @@ pub const Sim = struct {
             const n = &s.shared[i];
             n.unsettled = false;
             if (n.inConflict()) s.noteConflict(n, t);
+            if (n.turns.due) n.turn(s.outputs, t);
             s.change(n.output, n.level(s.outputs), t);
         }
         s.unsettled.clearRetainingCapacity();
@@ -315,6 +353,7 @@ pub const Sim = struct {
             if (!out.weak) {
                 if (n.count(out.level)) |c| c.* -= 1;
                 if (n.count(ev.level)) |c| c.* += 1;
+                if ((out.level == .none) != (ev.level == .none)) n.turns.note(o, ev.level != .none);
             }
             if (!n.unsettled) s.unsettled.appendAssumeCapacity(out.joined);
             n.unsettled = true;

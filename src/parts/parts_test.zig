@@ -14,8 +14,12 @@ const expectEqual = std.testing.expectEqual;
 const Bench = struct {
     sim: sim.Sim,
     type: *const root.Type,
-    /// By index in the type's pins.
+    /// By index in the type's pins: where it is driven from outside, and
+    /// where its level is.
     at: [20]?sim.Output,
+    net: [20]?sim.Output,
+    /// What the chip itself has there.
+    own: [20]?sim.Output,
 
     fn init(name: []const u8) !Bench {
         const t = root.find(name).?;
@@ -26,24 +30,21 @@ const Bench = struct {
         var delays: [8]u32 = undefined;
         const chip = t.body.chip;
         for (chip.ways, 0..) |_, i| delays[i] = if (chip.delays) |ns| @intFromFloat(ns[i]) else 5;
-        try chip.build(&b, delays[0..chip.ways.len], in[0..t.count(.in)], out[0..t.count(.out)]);
+        try chip.build(&b, delays[0..chip.ways.len], in[0..t.inputs()], out[0..t.outputs()]);
         var at: [20]?sim.Output = @splat(null);
-        var i: usize = 0;
-        var o: usize = 0;
-        for (t.pins, 0..) |p, k| switch (p.role) {
-            .in => {
-                const port = try b.add(sim.kinds.port, .same(1));
-                for (in[i]) |x| if (x) |to| try b.connect(port.out(0), to, 0);
-                at[k] = port.out(0);
-                i += 1;
-            },
-            .out => {
-                at[k] = out[o];
-                o += 1;
-            },
-            else => {},
-        };
-        return .{ .sim = try b.build(), .type = t, .at = at };
+        var own: [20]?sim.Output = @splat(null);
+        var net: [20]?sim.Output = @splat(null);
+        for (t.pins, 0..) |p, k| {
+            if (p.role.drives()) own[k] = out[t.outputsBefore(k)];
+            if (p.role.reads()) at[k] = (try b.add(sim.kinds.port, .same(1))).out(0);
+            net[k] = at[k] orelse own[k];
+            if (p.role == .io) {
+                b.start(at[k].?, .none);
+                net[k] = try b.join(&.{ at[k].?, own[k].? }, .none);
+            }
+            if (p.role.reads()) for (in[t.inputsBefore(k)]) |x| if (x) |to| try b.connect(net[k].?, to, 0);
+        }
+        return .{ .sim = try b.build(), .type = t, .at = at, .net = net, .own = own };
     }
 
     fn put(b: *Bench, pin: []const u8, l: Level) !void {
@@ -54,15 +55,15 @@ const Bench = struct {
     /// By index in the type's pins; the others are `.low`.
     fn outputs(b: *const Bench) [20]Level {
         var all: [20]Level = @splat(.low);
-        for (b.type.pins, all[0..b.type.pins.len], b.at[0..b.type.pins.len]) |p, *l, at| {
-            if (p.role == .out) l.* = b.sim.levelOf(at.?);
+        for (b.type.pins, all[0..b.type.pins.len], b.own[0..b.type.pins.len]) |p, *l, own| {
+            if (p.role == .out) l.* = b.sim.levelOf(own.?);
         }
         return all;
     }
 
     fn settled(b: *Bench, pin: []const u8) !Level {
         try b.sim.run(b.sim.now() + 100);
-        return b.sim.levelOf(b.at[b.type.find(pin).?].?);
+        return b.sim.levelOf(b.net[b.type.find(pin).?].?);
     }
 };
 
@@ -166,6 +167,50 @@ test "chips do as the tags of their pins say" {
     }
 }
 
+test "configurations say which way the pins go" {
+    for (root.all) |*t| {
+        var both: usize = 0;
+        for (t.pins) |p| both += @intFromBool(p.role == .io);
+        try expectEqual(both > 0, t.configurations.len > 0);
+        for (t.configurations, 0..) |c, i| {
+            for (t.configurations[0..i]) |other| try std.testing.expect(!std.mem.eql(u8, c.name, other.name));
+            for ([_][]const u16{ c.in, c.out }) |ids| for (ids) |id| try expectEqual(.io, t.pins[t.byId(id).?].role);
+            for (c.in) |id| try expectEqual(null, std.mem.indexOfScalar(u16, c.out, id));
+        }
+    }
+}
+
+test "245: both ways, neither, and turned round" {
+    var b: Bench = try .init("74HC245");
+    defer b.sim.deinit();
+    var prng: std.Random.DefaultPrng = .init(1);
+    const r = prng.random();
+    var seen: [3]u32 = @splat(0);
+    for (0..1000) |_| {
+        // The world lets go before it turns, as it should on a board.
+        for (b.type.pins) |p| if (p.role == .io) try b.put(p.names[0], .none);
+        const off = r.uintLessThan(u32, 4) == 0;
+        const a_to_b = r.boolean();
+        try b.put("OE", .of(off));
+        try b.put("DIR", .of(a_to_b));
+        _ = try b.settled("A1");
+        const which: u16 = if (off) 2 else if (a_to_b) 1 else 0;
+        seen[which] += 1;
+        // Past the turn or still in it, for nothing has woken it since.
+        try expectEqual(which, b.sim.configuration(@fromBackingInt(0)) % 4);
+        const c = b.type.configurations[which];
+        const data = r.int(u8);
+        for (c.in, 0..) |id, i| try b.put(b.type.pins[b.type.byId(id).?].names[0], .of(data >> @intCast(i) & 1 == 1));
+        _ = try b.settled("A1");
+        for (b.type.pins, 0..) |p, i| if (p.role == .io) {
+            const nth = std.mem.indexOfScalar(u16, c.out, p.id);
+            const expected: Level = if (nth) |n| .of(data >> @intCast(n) & 1 == 1) else .none;
+            try expectEqual(expected, b.sim.levelOf(b.own[i].?));
+        };
+    }
+    for (seen) |n| try std.testing.expect(n > 100);
+}
+
 test "138: every row of its table" {
     var b: Bench = try .init("74HC138");
     defer b.sim.deinit();
@@ -242,7 +287,7 @@ test "574: takes, holds and lets go" {
 test "what an unknown input leaves known is so whatever it is" {
     var prng: std.Random.DefaultPrng = .init(1);
     const r = prng.random();
-    for ([_][]const u8{ "74HC138", "74HC161", "74HC574" }) |name| {
+    for ([_][]const u8{ "74HC138", "74HC161", "74HC574", "74HC245" }) |name| {
         var known: u32 = 0;
         var unknown: u32 = 0;
         for (0..150) |_| {
@@ -255,6 +300,7 @@ test "what an unknown input leaves known is so whatever it is" {
             for (&steps, 0..) |*s, i| {
                 const pin: u8 = if (i < 20) @intCast(i % t.pins.len) else r.uintLessThan(u8, @intCast(t.pins.len));
                 s.* = .{ .pin = pin, .to = .of(r.boolean()) };
+                if (t.pins[pin].role == .io and r.boolean()) s.to = .none;
                 if (i >= 20 and r.boolean()) {
                     s.to = .unknown;
                     unknowns += 1;
@@ -277,7 +323,7 @@ test "what an unknown input leaves known is so whatever it is" {
                 var nth: u5 = 0;
                 for (steps) |s| {
                     const at = b.at[s.pin] orelse continue;
-                    if (t.pins[s.pin].role != .in) continue;
+                    if (!t.pins[s.pin].role.reads()) continue;
                     var to = s.to;
                     if (to == .unknown) {
                         if (run > 0) to = .of((run - 1) >> nth & 1 == 1);
@@ -286,8 +332,8 @@ test "what an unknown input leaves known is so whatever it is" {
                     try b.sim.set(at, to, b.sim.now() + 1);
                     try b.sim.run(b.sim.now() + 100);
                 }
-                for (t.pins, 0..) |p, i| if (p.role == .out) {
-                    const l = b.sim.levelOf(b.at[i].?);
+                for (t.pins, 0..) |p, i| if (p.role.drives()) {
+                    const l = b.sim.levelOf(b.net[i].?);
                     if (run == 0) {
                         seen[i] = l;
                         if (l == .unknown) unknown += 1 else known += 1;

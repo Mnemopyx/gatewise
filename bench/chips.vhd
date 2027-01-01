@@ -79,3 +79,43 @@ begin
   end process;
   (q8, q7, q6, q5, q4, q3, q2, q1) <= q;
 end;
+
+-- One line of a 245, one way, as it is inside: what comes through the line and
+-- what enables its output are each on their way, and meet at the pin.
+library ieee; use ieee.std_logic_1164.all;
+entity hc245_line is generic (way : std_ulogic); port (
+  dir, oe_n, from_pin : in std_logic; to_pin : out std_logic := 'U');
+end;
+architecture sheet of hc245_line is
+  signal through, enabled : std_ulogic := 'X';
+  signal enable : std_ulogic;
+begin
+  through <= transport to_x01(from_pin) after 15 ns;
+  enable <= (not oe_n) and (dir xnor way);
+  enabled <= transport '1' after 23 ns when enable = '1' else '0' after 25 ns when enable = '0' else 'X' after 23 ns;
+  to_pin <= through when enabled = '1' else 'Z' when enabled = '0' else 'X';
+end;
+
+library ieee; use ieee.std_logic_1164.all;
+entity hc245 is port (
+  dir, oe_n : in std_logic;
+  a1, a2, a3, a4, a5, a6, a7, a8, b8, b7, b6, b5, b4, b3, b2, b1 : inout std_logic);
+end;
+architecture sheet of hc245 is begin
+  ab1 : entity work.hc245_line generic map ('1') port map (dir, oe_n, a1, b1);
+  ba1 : entity work.hc245_line generic map ('0') port map (dir, oe_n, b1, a1);
+  ab2 : entity work.hc245_line generic map ('1') port map (dir, oe_n, a2, b2);
+  ba2 : entity work.hc245_line generic map ('0') port map (dir, oe_n, b2, a2);
+  ab3 : entity work.hc245_line generic map ('1') port map (dir, oe_n, a3, b3);
+  ba3 : entity work.hc245_line generic map ('0') port map (dir, oe_n, b3, a3);
+  ab4 : entity work.hc245_line generic map ('1') port map (dir, oe_n, a4, b4);
+  ba4 : entity work.hc245_line generic map ('0') port map (dir, oe_n, b4, a4);
+  ab5 : entity work.hc245_line generic map ('1') port map (dir, oe_n, a5, b5);
+  ba5 : entity work.hc245_line generic map ('0') port map (dir, oe_n, b5, a5);
+  ab6 : entity work.hc245_line generic map ('1') port map (dir, oe_n, a6, b6);
+  ba6 : entity work.hc245_line generic map ('0') port map (dir, oe_n, b6, a6);
+  ab7 : entity work.hc245_line generic map ('1') port map (dir, oe_n, a7, b7);
+  ba7 : entity work.hc245_line generic map ('0') port map (dir, oe_n, b7, a7);
+  ab8 : entity work.hc245_line generic map ('1') port map (dir, oe_n, a8, b8);
+  ba8 : entity work.hc245_line generic map ('0') port map (dir, oe_n, b8, a8);
+end;
