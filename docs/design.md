@@ -83,17 +83,19 @@ Proposed. A wire combines what its drivers give, the stronger over the weaker: d
 
 ### Logical gates and behavioural ones
 
-**Decided (2027-01-01).** In the simplest model gates are logical, not behavioural, as in most simulators of digital logic.
+**Decided (2027-01-01).** In the simplest model gates are logical, not behavioural, as in most simulators of digital logic. Such a gate drives its output to 0, to 1, or not at all (nc). A 0 is always low to a receiver, and a 1 always high.
 
 Proposed: each model adds to the one before, and a design may mix them.
 
 | Model | A gate has | A net between |
 |---|---|---|
-| Logical, the default | a function and a delay | low, high or unknown |
+| Logical, the default | a function and a delay | 0, 1 or nc |
 | Behavioural | a logic family too: input and output stages | the eight states |
 | Behavioural, with voltage | the same | a voltage |
 
-A logical gate reads any net and drives any input, and has no family. Its delay is its own, else the design's, else one quantum.
+A logical gate has no family. Its 0 and 1 are low and high to behavioural receivers too. Its delay is its own, else the design's, else one quantum.
+
+Several logical outputs may share a net: it is 0 or 1 if all that drive it agree, and nc if none does. **Unknown** is not something a gate drives, but what the simulation says where it cannot tell 0 from 1: before a level was ever set, where outputs disagree, which is reported with their names, at an input whose net is nc, and at whatever follows from these.
 
 ### Logic families
 
