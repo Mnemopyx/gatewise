@@ -81,6 +81,22 @@ Proposed. A wire combines what its drivers give, the stronger over the weaker: d
 - A wire released keeps its charge and moves to where its resistors and inputs take it. The times it leaves one level and reaches the other are worked out on release, for each kind of input.
 - An LS input gives current that whoever drives it low must take. Load, levels and where an undriven wire rests are worked out when the simulation is built, not while it runs.
 
+### Voltage on a wire
+
+**Decided (2027-01-01).** There is to be a mode where a net between components has a voltage and not one of the eight states. Each gate's input stage determines when it triggers. An input may be a Schmitt trigger, for hysteresis.
+
+Proposed:
+
+- **No steps of time.** All that drives or loads a net is a voltage behind a resistance: outputs in each of their states, pull-ups, the current of an LS input. With the net's capacitance that gives one voltage it goes to and one time constant, so its course is an exponential until something on it changes. An event is such a change.
+- **The input stage** works out when that course crosses its threshold, and the crossing is queued as its event, cancelled if the course changes first. Inputs on one net with unlike thresholds trigger at unlike times. Behind the stage all is as before: a level and a possible edge.
+- **Three stages:** one threshold; a Schmitt trigger, with one for going up and a lower one for going down; and the limits that data sheets guarantee, between which the level is unknown, to check a design rather than to run it. A plain edge through those limits would be an unsure edge at every clock.
+- **An edge too slow** for an input that is not a Schmitt trigger is reported, by the longest the data sheet allows. With noise on, it may trigger more than once.
+- **The eight states come out of it:** weak is a large resistance, held is none, and two outputs against each other meet in the middle.
+- **Delay is not counted twice.** Data sheets measure with a load, 50 pF for HC, so what charging that takes is taken off the part's own delay, and charging the net's real load is added by the net. 0.042 ns for each pF, as for the 74HC04, is an output of some 60 ohm.
+- **Net by net.** A net has states or a voltage; a part does not know which.
+- Left out: reflections, ringing, crosstalk and what a chip's outputs do to its own supply.
+- To test it: an oscillator of one Schmitt inverter, a resistor and a capacitor, whose period can be worked out, and ngspice.
+
 ## Input
 
 **Decided (2027-01-01).** A netlist format to begin with, and GravenScript (Castle) for typical code sections. Where it makes sense, trees may be given to Castle directly without text.
