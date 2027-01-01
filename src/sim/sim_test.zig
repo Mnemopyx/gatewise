@@ -262,6 +262,27 @@ test "only marked outputs are told, each once, and all are counted" {
     try expectEqual(20, s.changeCount(g[1].out(0)));
 }
 
+test "an input connected to one output of a net is on the net" {
+    var b: Builder = .init(gpa);
+    defer b.deinit();
+    const x = try b.add(kinds.port, .same(1));
+    const y = try b.add(kinds.port, .same(1));
+    const g = try b.add(kinds.inverter, .same(5));
+    try b.connect(x.out(0), g.in(0), 0);
+    b.start(x.out(0), .none);
+    b.start(y.out(0), .none);
+    const net = try b.join(&.{ x.out(0), y.out(0) }, .low);
+    var s = try b.build();
+    defer s.deinit();
+    try s.run(5);
+    try expectEqual(Level.high, s.levelOf(g.out(0)));
+    try s.set(y.out(0), .high, 10);
+    try s.run(15);
+    try expectEqual(Level.none, s.levelOf(x.out(0)));
+    try expectEqual(Level.high, s.levelOf(net));
+    try expectEqual(Level.low, s.levelOf(g.out(0)));
+}
+
 test "what cannot be built" {
     var b: Builder = .init(gpa);
     defer b.deinit();
@@ -270,6 +291,8 @@ test "what cannot be built" {
     const x = try b.add(kinds.inverter, .same(1));
     try b.connect(x.out(0), x.in(0), 0);
     try std.testing.expectError(error.InputTaken, b.connect(x.out(0), x.in(0), 3));
+    _ = try b.join(&.{x.out(0)}, .none);
+    try std.testing.expectError(error.JoinedAlready, b.join(&.{x.out(0)}, .none));
 }
 
 test "out of memory anywhere leaves nothing behind" {

@@ -85,7 +85,7 @@ Proposed. A wire combines what its drivers give, the stronger over the weaker: d
 
 **Decided (2027-01-01).** In the simplest model gates are logical, not behavioural, as in most simulators of digital logic. Such a gate drives its output to 0, to 1, or not at all (nc). A 0 is always low to a receiver, and a 1 always high.
 
-Proposed: each model adds to the one before, and a design may mix them.
+Proposed: each model adds to the one before, and a design may mix them. The logical one is built (`src/logic`).
 
 | Model | A gate has | A net between |
 |---|---|---|
@@ -97,13 +97,15 @@ A logical gate has no family. Its 0 and 1 are low and high to behavioural receiv
 
 Several logical outputs may share a net: it is 0 or 1 if all that drive it agree, and nc if none does. **Unknown** is not something a gate drives, but what the simulation says where it cannot tell 0 from 1: before a level was ever set, where outputs disagree, which is reported with their names, at an input whose net is nc, and at whatever follows from these.
 
+In the quantum where one output lets go and another takes over, receivers see only what the net is after both.
+
 ### Pull-ups and pull-downs
 
 **Decided (2027-01-01).** There are logical ones and behavioural ones. Up and down on one net, a voltage divider, is permitted on a behavioural net and flagged on a logical one.
 
 Proposed:
 
-- **Logical:** a net that nothing drives is 1 with a pull-up and 0 with a pull-down, and not nc. Anything that drives wins. It takes over in the quantum the last output lets go, or after a delay of its own if it has one. Outputs that only ever drive 0 or nothing, with a pull-up, make a wired AND.
+- **Logical:** a net that nothing drives is 1 with a pull-up and 0 with a pull-down, and not nc. Anything that drives wins. It takes over in the quantum the last output lets go, or after a delay of its own if it has one (not built). Outputs that only ever drive 0 or nothing, with a pull-up, make a wired AND.
 - **Behavioural:** a resistor with a value. It is weak and not absent: against the net's capacitance it takes time, by the net's RC, and it adds to what an output that drives low must sink. With voltages on the net nothing is added to this.
 - **One netlist for both.** A resistor from a net to a supply is a pull toward it: on a logical net only the direction counts, on a behavioural one the value too. `net SDA U1.3 U2.5 pull=up` is a logical one without a part.
 - **A divider on a behavioural net** has one voltage and one resistance, worked out when the simulation is built. Undriven, each input reads that voltage by its own family: 220 ohm up and 330 down from 5 V give 3.0 V behind 132 ohm, high for LS and HCT and not surely so for HC, which needs 3.5 V at 5 V. An output that drives has to work against both.
@@ -215,9 +217,9 @@ Proposed:
 
 | | 1,000 nodes | 10,000 | 100,000 |
 |---|---|---|---|
-| Rings, all switching: a change | 50-60 ns | 50-60 ns | 100 ns |
-| Clocked: a change | 145 ns | 150 ns | 220 ns |
-| Clocked: slower than real | 33 times | 300 times | 3,000 times |
+| Rings, all switching: a change | 60-70 ns | 60-70 ns | 140 ns |
+| Clocked: a change | 155 ns | 160 ns | 240 ns |
+| Clocked: slower than real | 37 times | 320 times | 3,200 times |
 
 In the clocked circuit 3.1 inputs are reached for each change, and 1.5 nodes woken. Of some 500 instructions for a change, sampling and logic are about a tenth; most of the rest is the queue.
 

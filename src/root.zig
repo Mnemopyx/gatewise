@@ -5,3 +5,4 @@
 
 pub const netlist = @import("netlist");
 pub const sim = @import("sim");
+pub const logic = @import("logic");

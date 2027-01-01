@@ -50,12 +50,15 @@ pub const Builder = struct {
     wires: std.ArrayList(?Wire) = .empty,
     outputs: std.ArrayList(Sim.OutputState) = .empty,
     points: std.ArrayList(Sim.Point) = .empty,
+    shared: std.ArrayList(Joint) = .empty,
+    drivers: std.ArrayList(u32) = .empty,
     states: u32 = 0,
 
+    const Joint = struct { output: u32, pull: Level, first_driver: u32 };
     const Wire = struct { output: u32, delay: u32, input: u32 };
 
     /// `NoDelay`: nothing may reach its own quantum.
-    pub const Error = Allocator.Error || error{ NoDelay, InputTaken, TooManyInputs };
+    pub const Error = Allocator.Error || error{ NoDelay, InputTaken, TooManyInputs, JoinedAlready };
 
     pub fn init(gpa: Allocator) Builder {
         return .{ .gpa = gpa };
@@ -67,6 +70,8 @@ pub const Builder = struct {
         b.wires.deinit(b.gpa);
         b.outputs.deinit(b.gpa);
         b.points.deinit(b.gpa);
+        b.shared.deinit(b.gpa);
+        b.drivers.deinit(b.gpa);
     }
 
     /// A node, its outputs all with the same delays (`setDelays` for
@@ -113,6 +118,22 @@ pub const Builder = struct {
         o.driven = level;
     }
 
+    /// A net that any number of outputs drive, and its level where none
+    /// does: a pull, or `.none`. What is given back stands for the net, and
+    /// an input connected to one of the outputs is on it all the same.
+    pub fn join(b: *Builder, outputs: []const sim.Output, pull: Level) Error!sim.Output {
+        for (outputs) |o| if (b.outputs.items[@backingInt(o)].joined != Queue.nothing) return error.JoinedAlready;
+        const net: u32 = @intCast(b.outputs.items.len);
+        try b.outputs.append(b.gpa, .{ .rise = 1, .fall = 1, .first_line = 0, .level = .none, .driven = .none });
+        try b.drivers.ensureUnusedCapacity(b.gpa, outputs.len);
+        try b.shared.append(b.gpa, .{ .output = net, .pull = pull, .first_driver = @intCast(b.drivers.items.len) });
+        for (outputs) |o| {
+            b.drivers.appendAssumeCapacity(@backingInt(o));
+            b.outputs.items[@backingInt(o)].joined = @intCast(b.shared.items.len - 1);
+        }
+        return @fromBackingInt(net);
+    }
+
     /// A wire that takes `delay` quanta; 0: the input is at the pin.
     pub fn connect(b: *Builder, output: sim.Output, input: sim.Input, delay: u32) Error!void {
         const w = &b.wires.items[@backingInt(input)];
@@ -127,12 +148,27 @@ pub const Builder = struct {
         errdefer arena.deinit();
         const a = arena.allocator();
 
+        const outputs = try a.dupe(Sim.OutputState, b.outputs.items);
+        const drivers = try a.dupe(u32, b.drivers.items);
+        const shared = try a.alloc(Sim.Shared, b.shared.items.len);
+        for (shared, b.shared.items, 0..) |*n, x, i| {
+            const end = if (i + 1 < shared.len) b.shared.items[i + 1].first_driver else drivers.len;
+            n.* = .{ .output = x.output, .pull = x.pull, .drivers = drivers[x.first_driver..end] };
+            for (n.drivers) |d| if (n.count(outputs[d].level)) |c| {
+                c.* += 1;
+            };
+            outputs[x.output].level = n.level();
+        }
+
         const wires = try a.alloc(Wire, b.wires.items.len);
         const nodes = try a.dupe(Sim.NodeState, b.nodes.items);
         var n: usize = 0;
         for (b.wires.items, b.owners.items) |w, to| {
-            nodes[to.node].pins.put(to.pin, if (w) |x| b.outputs.items[x.output].level else .unknown);
+            nodes[to.node].pins.put(to.pin, .unknown);
             wires[n] = w orelse continue;
+            const joined = outputs[wires[n].output].joined;
+            if (joined != Queue.nothing) wires[n].output = shared[joined].output;
+            nodes[to.node].pins.put(to.pin, outputs[wires[n].output].level.sampled());
             n += 1;
         }
         std.mem.sort(Wire, wires[0..n], {}, struct {
@@ -143,7 +179,6 @@ pub const Builder = struct {
             }
         }.less);
 
-        const outputs = try a.dupe(Sim.OutputState, b.outputs.items);
         var lines: std.ArrayList(Sim.Line) = .empty;
         const targets = try a.alloc(Sim.Target, n);
         var i: u32 = 0;
@@ -165,6 +200,7 @@ pub const Builder = struct {
         const busy = try a.alloc(u64, b.points.items.len / 64 + 1);
         @memset(busy, 0);
         const points = try a.dupe(Sim.Point, b.points.items);
+        const unsettled: std.ArrayList(u32) = try .initCapacity(a, shared.len);
         const q: Queue = try .init(b.gpa);
         return .{
             .gpa = b.gpa,
@@ -177,6 +213,8 @@ pub const Builder = struct {
             .points = points,
             .woken = woken,
             .busy = busy,
+            .shared = shared,
+            .unsettled = unsettled,
             .arena = arena,
         };
     }

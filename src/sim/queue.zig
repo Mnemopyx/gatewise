@@ -21,6 +21,7 @@ pub const Event = struct {
 };
 
 pub const Queue = struct {
+    pub const nothing = none;
     /// 16 ns of 1 ps: what gates and wires of standard ICs mostly take.
     pub const span = 1 << 14;
     const words = span / 64;

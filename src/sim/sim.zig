@@ -42,6 +42,9 @@ pub const Sim = struct {
     woken: []std.ArrayList(NodeId),
     busy: []u64,
     changes: std.ArrayList(Output) = .empty,
+    shared: []Shared,
+    /// Those with a driver that changed in this quantum; room for all.
+    unsettled: std.ArrayList(u32),
 
     pub const NodeState = struct {
         pins: Pins,
@@ -70,11 +73,52 @@ pub const Sim = struct {
         /// Who is to hear that it changed; see `mark`.
         marks: u8 = 0,
         in_changes: bool = false,
+        /// The shared net it drives, an index in `Sim.shared`.
+        joined: u32 = none,
     };
+
+    /// A net with several outputs on it, or with a pull. It is an output
+    /// too, without a node: that is where its level is, and its wires.
+    pub const Shared = struct {
+        output: u32,
+        drivers: []const u32,
+        /// Its level where nothing drives it.
+        pull: Level,
+        /// How many of its drivers show each.
+        low: u32 = 0,
+        high: u32 = 0,
+        unknown: u32 = 0,
+        unsettled: bool = false,
+        conflicts: u32 = 0,
+        conflict: ?Conflict = null,
+
+        pub fn count(n: *Shared, l: Level) ?*u32 {
+            return switch (l) {
+                .low => &n.low,
+                .high => &n.high,
+                .unknown => &n.unknown,
+                .none => null,
+            };
+        }
+
+        pub fn level(n: *const Shared) Level {
+            if (n.unknown != 0 or n.inConflict()) return .unknown;
+            if (n.low != 0) return .low;
+            return if (n.high != 0) .high else n.pull;
+        }
+
+        fn inConflict(n: *const Shared) bool {
+            return n.low != 0 and n.high != 0;
+        }
+    };
+
+    /// One output drove a net low and another drove it high.
+    pub const Conflict = struct { net: Output, low: Output, high: Output, when: u64 };
 
     pub const Line = struct {
         output: u32,
-        /// 0 is the output's own pin, and the inputs right at it.
+        /// 0 is the output's own pin, and the inputs right at it. What the
+        /// others bring is already what an input makes of it.
         delay: u32,
         first_target: u32,
     };
@@ -103,6 +147,7 @@ pub const Sim = struct {
         if (s.failed) return error.OutOfMemory;
         if (!s.started) {
             s.started = true;
+            for (s.shared) |*n| if (n.inConflict()) s.noteConflict(n, 0);
             for (0..s.nodes.len) |i| s.wakeUp(@intCast(i));
             s.runWoken();
         }
@@ -144,7 +189,7 @@ pub const Sim = struct {
     }
 
     /// Sends a level from the node's output number `n`, after the output's
-    /// own delay: the shorter of its two for an unknown level.
+    /// own delay: the shorter of its two for an unknown level, and to let go.
     pub fn drive(s: *Sim, node: NodeId, n: u32, level: Level) void {
         const o = s.nodes[@backingInt(node)].first_output + n;
         const out = &s.outputs[o];
@@ -153,7 +198,7 @@ pub const Sim = struct {
         s.send(o, level, s.queue.now + switch (level) {
             .high => out.rise,
             .low => out.fall,
-            .unknown => @min(out.rise, out.fall),
+            .unknown, .none => @min(out.rise, out.fall),
         });
     }
 
@@ -174,6 +219,12 @@ pub const Sim = struct {
     /// How often it changed, marked or not. Goes on from 0 after 2^32 - 1.
     pub fn changeCount(s: *const Sim, output: Output) u32 {
         return s.outputs[@backingInt(output)].change_count;
+    }
+
+    /// The first conflict there was on a net of `Builder.join`.
+    pub fn conflictOn(s: *const Sim, net: Output) ?Conflict {
+        for (s.shared) |n| if (n.output == @backingInt(net)) return n.conflict;
+        return null;
     }
 
     /// Who is to hear of the output's changes, a bit each: the views it is
@@ -207,25 +258,67 @@ pub const Sim = struct {
             e = ev.next;
             if (ev.line == none) continue;
             const line = s.lines[ev.line];
-            if (line.delay == 0) s.show(line.output, ev);
-            for (s.targets[line.first_target..s.lines[ev.line + 1].first_target]) |to| {
-                const node = &s.nodes[to.node];
-                if (node.pins.deliver(&s.points[node.point].wake, to.pin, ev.level)) s.wakeUp(to.node);
-            }
+            if (line.delay == 0) s.show(line.output, ev) else s.bring(ev.line, ev.level);
+        }
+        // Only now: one output may have let go as another took over, and
+        // what was between is nowhere.
+        for (s.unsettled.items) |i| {
+            const n = &s.shared[i];
+            n.unsettled = false;
+            if (n.inConflict()) s.noteConflict(n, t);
+            s.change(n.output, n.level(), t);
+        }
+        s.unsettled.clearRetainingCapacity();
+    }
+
+    fn bring(s: *Sim, l: u32, level: Level) void {
+        for (s.targets[s.lines[l].first_target..s.lines[l + 1].first_target]) |to| {
+            const node = &s.nodes[to.node];
+            if (node.pins.deliver(&s.points[node.point].wake, to.pin, level)) s.wakeUp(to.node);
         }
     }
 
-    /// The level is at the output's pin; its wires bring it on from there.
+    fn noteConflict(s: *Sim, n: *Shared, when: u64) void {
+        n.conflicts +|= 1;
+        if (n.conflict != null) return;
+        var c: Conflict = .{ .net = @fromBackingInt(n.output), .low = undefined, .high = undefined, .when = when };
+        for (n.drivers) |d| switch (s.outputs[d].level) {
+            .low => c.low = @fromBackingInt(d),
+            .high => c.high = @fromBackingInt(d),
+            else => {},
+        };
+        n.conflict = c;
+    }
+
+    /// What was driven is at the output's pin.
     fn show(s: *Sim, o: u32, ev: queue.Event) void {
         const out = &s.outputs[o];
         if (ev.later == none) out.last = none else s.queue.events.items[ev.later].earlier = none;
-        out.level = ev.level;
+        if (out.joined != none) {
+            const n = &s.shared[out.joined];
+            if (n.count(out.level)) |c| c.* -= 1;
+            if (n.count(ev.level)) |c| c.* += 1;
+            if (!n.unsettled) s.unsettled.appendAssumeCapacity(out.joined);
+            n.unsettled = true;
+        }
+        s.change(o, ev.level, ev.when);
+    }
+
+    /// An output or a shared net has another level; its wires bring it on.
+    fn change(s: *Sim, o: u32, level: Level, when: u64) void {
+        const out = &s.outputs[o];
+        const before = out.level;
+        if (before == level) return;
+        out.level = level;
         out.change_count +%= 1;
         if (out.marks != 0 and !out.in_changes) {
             if (s.changes.append(s.gpa, @fromBackingInt(@intCast(o)))) |_| out.in_changes = true else |_| s.failed = true;
         }
+        const to = level.sampled();
+        if (to == before.sampled()) return;
+        s.bring(out.first_line, to);
         var l = out.first_line + 1;
-        while (s.lines[l].output == o) : (l += 1) _ = s.queueUp(ev.when + s.lines[l].delay, l, ev.level);
+        while (s.lines[l].output == o) : (l += 1) _ = s.queueUp(when + s.lines[l].delay, l, to);
     }
 
     fn wakeUp(s: *Sim, n: u32) void {

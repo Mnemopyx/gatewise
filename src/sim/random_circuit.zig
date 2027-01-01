@@ -14,6 +14,7 @@ pub const Kind = enum {
     xor2,
     latch,
     flip_flop,
+    tristate,
 
     pub fn inputs(k: Kind) u32 {
         return k.sim().inputs;
@@ -28,6 +29,7 @@ pub const Kind = enum {
             .xor2 => kinds.gate(.xor, 2),
             .latch => kinds.latch,
             .flip_flop => kinds.flip_flop,
+            .tristate => kinds.tristate,
         };
     }
 };
@@ -38,8 +40,12 @@ pub const Node = struct {
     fall: u32,
     start: root.Level,
     wires: [3]Wire,
+    /// Another node on whose net its output is, or itself.
+    net: u32,
+    /// Of the net that has this node's number.
+    pull: root.Level,
 
-    /// From a node's one output.
+    /// From the net a node's one output is on.
     pub const Wire = struct { from: u32, delay: u32 };
 };
 
@@ -71,7 +77,11 @@ pub const Circuit = struct {
                 .fall = r.intRangeAtMost(u32, 1, slowest),
                 .start = if (unknowns and r.uintLessThan(u32, 4) == 0) .unknown else .of(r.boolean()),
                 .wires = undefined,
+                .net = @intCast(i),
+                .pull = if (r.uintLessThan(u32, 6) == 0) .of(r.boolean()) else .none,
             };
+            // Mostly outputs that can let go share a net.
+            if (i > ports and r.uintLessThan(u32, if (n.kind == .tristate) 2 else 12) == 0) n.net = c.nodes[r.uintLessThan(u32, @intCast(i))].net;
             for (&n.wires) |*w| w.* = .{
                 .from = r.uintLessThan(u32, c.len),
                 .delay = if (r.boolean()) 0 else r.intRangeAtMost(u32, 1, slowest),
@@ -86,9 +96,18 @@ pub const Circuit = struct {
         return c;
     }
 
-    /// Node `i` of the circuit has output `outputs[i]`. They are put in in
+    /// Whether the net is more than one output's own.
+    pub fn shared(c: *const Circuit, net: u32) bool {
+        if (c.nodes[net].net != net) return false;
+        if (c.nodes[net].pull != .none) return true;
+        for (c.nodes[0..c.len], 0..) |n, i| if (n.net == net and i != net) return true;
+        return false;
+    }
+
+    /// Node `i` of the circuit has output `outputs[i]`, and is on net
+    /// `nets[i]`. They are put in in
     /// the order given, which must not matter.
-    pub fn build(c: *const Circuit, gpa: std.mem.Allocator, order: []const u32, outputs: []root.Output) !root.Sim {
+    pub fn build(c: *const Circuit, gpa: std.mem.Allocator, order: []const u32, outputs: []root.Output, nets: []root.Output) !root.Sim {
         var b: root.Builder = .init(gpa);
         defer b.deinit();
         var nodes: [max]root.Node = undefined;
@@ -98,9 +117,21 @@ pub const Circuit = struct {
             outputs[i] = nodes[i].out(0);
             b.start(outputs[i], n.start);
         }
+        for (order) |i| if (c.shared(i)) {
+            var on: [max]root.Output = undefined;
+            var len: usize = 0;
+            for (order) |k| if (c.nodes[k].net == i) {
+                on[len] = outputs[k];
+                len += 1;
+            };
+            nets[i] = try b.join(on[0..len], c.nodes[i].pull);
+        } else {
+            nets[i] = outputs[i];
+        };
+        for (order) |i| nets[i] = nets[c.nodes[i].net];
         for (order) |i| {
             const n = c.nodes[i];
-            for (n.wires[0..n.kind.inputs()], 0..) |w, k| try b.connect(outputs[w.from], nodes[i].in(@intCast(k)), w.delay);
+            for (n.wires[0..n.kind.inputs()], 0..) |w, k| try b.connect(nets[w.from], nodes[i].in(@intCast(k)), w.delay);
         }
         var s = try b.build();
         errdefer s.deinit();

@@ -20,21 +20,18 @@ pub fn read(gpa: Allocator, source: []const u8) Error!root.Netlist {
     if (std.unicode.utf8ValidateSlice(source)) try r.statements() else try r.problem(source[0..0], "the text is not UTF-8", .{});
     const parts = try r.parts.toOwnedSlice(r.a);
     const nets = try r.finish();
-    std.mem.sort(root.Problem, r.problems.items, {}, earlier);
+    root.Problem.sort(r.problems.items);
     return .{
         .source = source,
         .design = r.design orelse "",
         .quantum = r.quantum orelse .of(1, gom.units.bySymbol("ps") catch return error.OutOfMemory),
+        .delay = r.delay,
         .parts = parts,
         .nets = nets,
         .problems = try r.problems.toOwnedSlice(r.a),
         // Last: the allocations above are in it.
         .arena = arena,
     };
-}
-
-fn earlier(_: void, a: root.Problem, b: root.Problem) bool {
-    return @intFromPtr(a.word.ptr) < @intFromPtr(b.word.ptr);
 }
 
 /// A net while its pins are only words: a part may come after them.
@@ -50,6 +47,7 @@ const Reader = struct {
     source: []const u8,
     design: ?[]const u8 = null,
     quantum: ?Quantity = null,
+    delay: ?root.Written = null,
     parts: std.ArrayList(root.Part) = .empty,
     part_names: std.StringHashMapUnmanaged(struct { index: u32, line: u32 }) = .empty,
     /// The line its statement begins on.
@@ -92,7 +90,7 @@ const Reader = struct {
 
     fn statement(r: *Reader, words: []const []const u8) Error!void {
         if (words.len == 0) return;
-        const Verb = enum { design, quantum, supply, net };
+        const Verb = enum { design, quantum, delay, supply, net };
         const verb = std.meta.stringToEnum(Verb, words[0]) orelse return r.part(words);
         switch (verb) {
             .design => if (try r.exactly(words, 2, "design <name>")) {
@@ -104,6 +102,10 @@ const Reader = struct {
                 const q = try r.measure(words[1], .time, null, "a time, as 1ps") orelse return;
                 if (q.v <= 0) return r.problem(words[1], "the quantum must be more than nothing", .{});
                 r.quantum = q;
+            },
+            .delay => if (try r.exactly(words, 2, "delay <time>")) {
+                if (r.delay != null) return r.problem(words[0], "the delay is given twice", .{});
+                r.delay = try r.span(words[1]);
             },
             .supply => if (try r.exactly(words, 3, "supply <net> <voltage>")) {
                 const d = try r.draft(words[1]) orelse return;
@@ -125,16 +127,53 @@ const Reader = struct {
         const name = words[0];
         // A misspelt "quantum 1ps" must not pass for a part.
         if (std.mem.findAny(u8, name, "0123456789") == null)
-            return r.problem(name, "{s} is neither design, quantum, supply or net, nor a part, whose name has a number in it (U1)", .{name});
+            return r.problem(name, "{s} is neither design, quantum, delay, supply or net, nor a part, whose name has a number in it (U1)", .{name});
         if (std.mem.findAny(u8, name, ".=")) |_| return r.problem(name, "a part's name has no '.' or '=' in it", .{});
-        if (!try r.exactly(words, 2, "<part> <type or value>")) return;
+        if (words.len < 2) return r.problem(after(words), "expected: <part> <type or value>", .{});
         const got = try r.part_names.getOrPut(r.a, name);
         if (got.found_existing)
             return r.problem(name, "{s} is on line {d} already", .{ name, got.value_ptr.line });
         got.value_ptr.* = .{ .index = @intCast(r.parts.items.len), .line = r.line };
         // A part whose value is wrong is there all the same: its pins are
         // not to be told as well.
-        try r.parts.append(r.a, .{ .name = name, .kind = try r.kind(name, words[1]) });
+        var p: root.Part = .{ .name = name, .kind = try r.kind(name, words[1]) };
+        for (words[2..]) |w| {
+            const eq = std.mem.findScalar(u8, w, '=');
+            if (p.kind != .ic or eq == null)
+                try r.problem(w, "{s} is one thing too many: expected <part> <type or value>", .{w})
+            else
+                try r.partProperty(&p, w, eq.?);
+        }
+        try r.parts.append(r.a, p);
+    }
+
+    fn partProperty(r: *Reader, p: *root.Part, w: []const u8, eq: usize) Error!void {
+        const Key = enum { delay, rise, fall, start };
+        const key = std.meta.stringToEnum(Key, w[0..eq]) orelse return r.problem(w, "a part has delay=, rise=, fall= and start=, not {s}=", .{w[0..eq]});
+        if (switch (key) {
+            .delay => p.rise != null or p.fall != null,
+            .rise => p.rise != null,
+            .fall => p.fall != null,
+            .start => p.start != null,
+        }) return r.problem(w, "{s} says what was said already", .{w});
+        const given = w[eq + 1 ..];
+        switch (key) {
+            .delay => {
+                p.rise = try r.span(given);
+                p.fall = p.rise;
+            },
+            .rise => p.rise = try r.span(given),
+            .fall => p.fall = try r.span(given),
+            .start => p.start = if (std.mem.eql(u8, given, "0")) false else if (std.mem.eql(u8, given, "1")) true else return r.problem(given, "an output starts at 0 or 1", .{}),
+        }
+    }
+
+    /// A time that something takes.
+    fn span(r: *Reader, word: []const u8) Error!?root.Written {
+        const q = try r.measure(word, .time, null, "a time, as 9ns") orelse return null;
+        if (q.v > 0) return .{ .value = q, .word = word };
+        try r.problem(word, "a delay must be more than nothing", .{});
+        return null;
     }
 
     /// R and C before a number are resistors and capacitors, as on
@@ -171,16 +210,24 @@ const Reader = struct {
     }
 
     fn property(r: *Reader, n: *root.Net, w: []const u8, eq: usize) Error!void {
-        const Key = enum { trace, c };
-        const key = std.meta.stringToEnum(Key, w[0..eq]) orelse return r.problem(w, "a net has trace= and c=, not {s}=", .{w[0..eq]});
+        const Key = enum { trace, c, pull };
+        const key = std.meta.stringToEnum(Key, w[0..eq]) orelse return r.problem(w, "a net has trace=, c= and pull=, not {s}=", .{w[0..eq]});
         const to = switch (key) {
             .trace => &n.trace,
             .c => &n.capacitance,
+            .pull => {
+                if (n.pull != .none) return r.problem(w, "pull= is given twice", .{});
+                const way = std.meta.stringToEnum(root.Net.Pull, w[eq + 1 ..]) orelse .none;
+                if (way == .none) return r.problem(w[eq + 1 ..], "a net is pulled up or down", .{});
+                n.pull = way;
+                return;
+            },
         };
         if (to.* != null) return r.problem(w, "{s}= is given twice", .{w[0..eq]});
         to.* = switch (key) {
             .trace => try r.positive(w[eq + 1 ..], .length, null, "a length, as 40mm"),
             .c => try r.positive(w[eq + 1 ..], .capacitance, "F", "a capacitance, as 50pF"),
+            .pull => unreachable,
         };
     }
 

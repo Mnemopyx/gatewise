@@ -2,7 +2,8 @@
 //! A random circuit (src/sim/random_circuit.zig) as VHDL, and what a `Sim`
 //! makes of it, to compare with what GHDL does: scripts/ghdl-check.sh.
 //!
-//! A line for each change of an output: the quantum, the node, the level.
+//! A line for each change of an output, and of a net that several share or
+//! that has a pull: the quantum, which, the level.
 
 const std = @import("std");
 const sim = @import("sim");
@@ -28,19 +29,23 @@ fn changes(c: *const Circuit, gpa: std.mem.Allocator, out: *std.Io.Writer) !void
     var order: [Circuit.max]u32 = undefined;
     for (&order, 0..) |*x, i| x.* = @intCast(i);
     var outputs: [Circuit.max]sim.Output = undefined;
-    var s = try c.build(gpa, order[0..c.len], &outputs);
+    var nets: [Circuit.max]sim.Output = undefined;
+    var s = try c.build(gpa, order[0..c.len], &outputs, &nets);
     defer s.deinit();
-    var shown: [Circuit.max]sim.Level = undefined;
-    for (c.nodes[0..c.len], 0..) |n, i| shown[i] = n.start;
+    var shown: [2][Circuit.max]sim.Level = undefined;
+    for (outputs[0..c.len], nets[0..c.len], 0..) |o, n, i| {
+        shown[0][i] = s.levelOf(o);
+        shown[1][i] = s.levelOf(n);
+    }
     while (s.next()) |t| {
         if (t > Circuit.until) break;
         try s.run(t);
-        for (outputs[0..c.len], 0..) |o, i| {
+        for ([_][]const sim.Output{ outputs[0..c.len], nets[0..c.len] }, &shown, "on") |list, *before, letter| for (list, 0..) |o, i| {
             const l = s.levelOf(o);
-            if (l == shown[i]) continue;
-            shown[i] = l;
-            try out.print("{d} {d} {s}\n", .{ t, i, literal(l) });
-        }
+            if (l == before[i]) continue;
+            before[i] = l;
+            if (letter == 'o' or c.shared(@intCast(i))) try out.print("{d} {c}{d} {s}\n", .{ t, letter, i, literal(l) });
+        };
     }
 }
 
@@ -49,6 +54,7 @@ fn literal(l: sim.Level) []const u8 {
         .low => "'0'",
         .high => "'1'",
         .unknown => "'U'",
+        .none => "'Z'",
     };
 }
 
@@ -57,25 +63,41 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
         \\library ieee; use ieee.std_logic_1164.all; use std.textio.all;
         \\entity c{d} is end;
         \\architecture a of c{d} is
+        \\-- As Gatewise tells levels apart, and as an input does.
+        \\function net(x : std_logic) return std_logic is begin
+        \\ case x is when '0' | 'L' => return '0'; when '1' | 'H' => return '1'; when 'Z' => return 'Z'; when others => return 'U'; end case;
+        \\end;
+        \\function pin(x : std_logic) return std_logic is begin
+        \\ if net(x) = 'Z' then return 'U'; else return net(x); end if;
+        \\end;
         \\
     , .{ seed, seed });
     const nodes = c.nodes[0..c.len];
     for (nodes, 0..) |n, i| {
         try out.print("signal o{d} : std_logic := {s};\n", .{ i, literal(n.start) });
         for (n.wires[0..n.kind.inputs()], 0..) |w, k|
-            try out.print("signal i{d}_{d} : std_logic := {s};\n", .{ i, k, literal(nodes[w.from].start) });
+            try out.print("signal i{d}_{d} : std_logic := {s};\n", .{ i, k, literal(startOf(c, nodes[w.from].net)) });
+        // Each output drives the net itself: by way of its own signal it
+        // would come a delta cycle late. Its level at first is then that of
+        // each driver.
+        if (c.shared(@intCast(i))) try out.print("signal n{d} : std_logic := {s};\n", .{ i, literal(startOf(c, @intCast(i))) });
     }
     try out.writeAll("begin\n");
     for (nodes, 0..) |n, i| {
-        try out.print(
-            \\process (o{d}) variable l : line; begin
-            \\ if o{d}'event then write(l, integer'image(now / 1 ps) & " {d} " & std_logic'image(o{d})); writeline(output, l); end if;
-            \\end process;
-            \\
-        , .{ i, i, i, i });
+        try watch('o', i, n.start, out);
+        if (c.shared(@intCast(i))) {
+            try watch('n', i, startOf(c, @intCast(i)), out);
+            if (n.pull != .none) try out.print("n{d} <= '{c}';\n", .{ i, @as(u8, if (n.pull == .high) 'H' else 'L') });
+        }
+        const on: ?u32 = if (c.shared(n.net)) n.net else null;
         if (n.kind == .port) {
-            try out.print("process begin\n", .{});
-            for (c.stimuli) |s| if (s.port == i) try out.print(" o{d} <= transport {s} after {d} ps;\n wait for 0 ps;\n", .{ i, literal(s.level), s.when });
+            try out.writeAll("process begin\n");
+            if (on) |net| try out.print(" n{d} <= {s};\n", .{ net, literal(n.start) });
+            for (c.stimuli) |s| if (s.port == i) {
+                try out.writeAll(" ");
+                try send(i, on, s.level, s.when, out);
+                try out.writeAll("\n");
+            };
             try out.writeAll(" wait;\nend process;\n");
             continue;
         }
@@ -85,22 +107,26 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
         try out.print("process (", .{});
         for (0..inputs) |k| {
             if (k > 0) try out.writeAll(", ");
-            try input(&n, i, k, out);
+            try source(c, &n, i, k, out);
         }
-        try out.print(")\n variable q : std_logic := {s}; variable c : std_logic := {s};", .{ literal(n.start), literal(nodes[n.wires[1].from].start) });
-        try out.writeAll(" variable v, d : std_logic; variable sent : boolean;\nbegin\n sent := true;\n");
+        try out.print(")\n variable q : std_logic := {s}; variable c : std_logic := {s};", .{ literal(n.start), literal(startOf(c, nodes[n.wires[1].from].net).sampled()) });
+        try out.writeAll(" variable v, d : std_logic; variable sent, begun : boolean := false;\nbegin\n");
+        // A driver is at its first level until then, and so has to say it.
+        if (on) |net| try out.print(" if not begun then n{d} <= {s}; begun := true; end if;\n", .{ net, literal(n.start) });
+        try out.writeAll(" sent := true;\n");
         switch (n.kind) {
             .port => unreachable,
-            .inverter => try formula(&n, i, " v := not A;\n", out),
-            .nand2 => try formula(&n, i, " v := A nand B;\n", out),
-            .nor3 => try formula(&n, i, " v := not (A or B or C);\n", out),
-            .xor2 => try formula(&n, i, " v := A xor B;\n", out),
-            .latch => try formula(&n, i,
+            .inverter => try formula(c, &n, i, " v := not A;\n", out),
+            .nand2 => try formula(c, &n, i, " v := A nand B;\n", out),
+            .nor3 => try formula(c, &n, i, " v := not (A or B or C);\n", out),
+            .xor2 => try formula(c, &n, i, " v := A xor B;\n", out),
+            .tristate => try formula(c, &n, i, " if B = '1' then v := A; elsif B = '0' then v := 'Z'; else v := 'U'; end if;\n", out),
+            .latch => try formula(c, &n, i,
                 \\ if B = '1' then q := A; elsif B = 'U' and q /= A then q := 'U'; end if;
                 \\ v := q;
                 \\
             , out),
-            .flip_flop => try formula(&n, i,
+            .flip_flop => try formula(c, &n, i,
                 \\ d := c; c := B; sent := c /= d and c /= '0' and d /= '1';
                 \\ if sent then
                 \\  if (d = '0' and c = '1') or A = q then q := A; else q := 'U'; end if;
@@ -109,31 +135,68 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
                 \\
             , out),
         }
-        try out.print(
-            \\ if sent then
-            \\  case v is
-            \\   when '1' => o{d} <= transport '1' after {d} ps;
-            \\   when '0' => o{d} <= transport '0' after {d} ps;
-            \\   when others => o{d} <= transport 'U' after {d} ps;
-            \\  end case;
-            \\ end if;
-            \\end process;
-            \\
-        , .{ i, n.rise, i, n.fall, i, @min(n.rise, n.fall) });
-        for (n.wires[0..inputs], 0..) |w, k| if (w.delay > 0)
-            try out.print("i{d}_{d} <= transport o{d} after {d} ps;\n", .{ i, k, w.from, w.delay });
+        try out.writeAll(" if sent then\n  case v is\n");
+        for ([_]sim.Level{ .high, .low, .none, .unknown }) |l| {
+            if (l == .unknown) try out.writeAll("   when others => ") else try out.print("   when {s} => ", .{literal(l)});
+            try send(i, on, l, switch (l) {
+                .high => n.rise,
+                .low => n.fall,
+                .none, .unknown => @min(n.rise, n.fall),
+            }, out);
+            try out.writeAll("\n");
+        }
+        try out.writeAll("  end case;\n end if;\nend process;\n");
+        for (n.wires[0..inputs], 0..) |w, k| if (w.delay > 0) {
+            try out.print("i{d}_{d} <= transport ", .{ i, k });
+            try netName(c, w.from, out);
+            try out.print(" after {d} ps;\n", .{w.delay});
+        };
     }
     try out.writeAll("end;\n");
 }
 
-fn input(n: anytype, i: usize, k: usize, out: *std.Io.Writer) !void {
-    if (n.wires[k].delay == 0) try out.print("o{d}", .{n.wires[k].from}) else try out.print("i{d}_{d}", .{ i, k });
+/// Tells each change, as Gatewise tells levels apart.
+fn watch(letter: u8, i: usize, start: sim.Level, out: *std.Io.Writer) !void {
+    try out.print(
+        \\process ({c}{d}) variable l : line; variable was : std_logic := {s}; begin
+        \\ if net({c}{d}) /= was then was := net({c}{d}); write(l, integer'image(now / 1 ps) & " {c}{d} " & std_logic'image(was)); writeline(output, l); end if;
+        \\end process;
+        \\
+    , .{ letter, i, literal(start), letter, i, letter, i, letter, i });
+}
+
+/// From the output's own signal, and on the net it shares.
+fn send(i: usize, on: ?u32, l: sim.Level, after: u64, out: *std.Io.Writer) !void {
+    try out.print("o{d} <= transport {s} after {d} ps;", .{ i, literal(l), after });
+    if (on) |net| try out.print(" n{d} <= transport {s} after {d} ps;", .{ net, literal(l), after });
+}
+
+/// What the net shows before time begins.
+fn startOf(c: *const Circuit, net: u32) sim.Level {
+    var l: sim.Level = .none;
+    for (c.nodes[0..c.len]) |n| if (n.net == net and n.start != .none) {
+        l = if (l == .none or l == n.start) n.start else .unknown;
+    };
+    return if (l == .none) c.nodes[net].pull else l;
+}
+
+fn netName(c: *const Circuit, node: u32, out: *std.Io.Writer) !void {
+    const net = c.nodes[node].net;
+    if (c.shared(net)) try out.print("n{d}", .{net}) else try out.print("o{d}", .{net});
+}
+
+fn source(c: *const Circuit, n: anytype, i: usize, k: usize, out: *std.Io.Writer) !void {
+    if (n.wires[k].delay == 0) try netName(c, n.wires[k].from, out) else try out.print("i{d}_{d}", .{ i, k });
 }
 
 /// A, B and C stand for the inputs.
-fn formula(n: anytype, i: usize, text: []const u8, out: *std.Io.Writer) !void {
+fn formula(c: *const Circuit, n: anytype, i: usize, text: []const u8, out: *std.Io.Writer) !void {
     for (text) |x| switch (x) {
-        'A'...'C' => try input(n, i, x - 'A', out),
+        'A'...'C' => {
+            try out.writeAll("pin(");
+            try source(c, n, i, x - 'A', out);
+            try out.writeAll(")");
+        },
         else => try out.writeByte(x),
     };
 }

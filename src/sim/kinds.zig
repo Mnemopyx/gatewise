@@ -61,6 +61,25 @@ inline fn decide(holding: Mask, unknown: Mask, held: Level, free: Level) Level {
     return if (unknown != 0) .unknown else free;
 }
 
+/// Drives A while EN is high, and nothing while it is low. Inputs A, EN.
+pub const tristate: Kind = .{
+    .inputs = 2,
+    .outputs = 1,
+    .wake = .{ .rise = 0b11, .fall = 0b11, .hold = 0b10, .hold_at = .low },
+    .program = struct {
+        fn run(s: *Sim, nodes: []const NodeId) void {
+            for (nodes) |node| {
+                const in = s.sample(node);
+                s.drive(node, 0, switch (in.level(1)) {
+                    .high => in.level(0),
+                    .low => .none,
+                    .unknown, .none => .unknown,
+                });
+            }
+        }
+    }.run,
+};
+
 /// A latch of one piece: output Q follows D while G is high, and holds
 /// while it is low. Inputs D, G.
 pub const latch: Kind = .{
@@ -77,7 +96,7 @@ pub const latch: Kind = .{
                     .high => s.drive(node, 0, d),
                     .low => {},
                     // Whether it follows or holds only matters if they differ.
-                    .unknown => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
+                    .unknown, .none => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
                 }
             }
         }
@@ -98,7 +117,7 @@ pub const flip_flop: Kind = .{
                 switch (in.edge(1)) {
                     .high => s.drive(node, 0, d),
                     .low => {},
-                    .unknown => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
+                    .unknown, .none => if (d != s.driven(node, 0)) s.drive(node, 0, .unknown),
                 }
             }
         }

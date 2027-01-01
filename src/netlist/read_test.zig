@@ -35,7 +35,7 @@ fn expectProblems(source: []const u8, expected: []const u8) !void {
     defer n.deinit();
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try n.tell(&out.writer);
+    try n.tell(n.problems, &out.writer);
     try expectEqualStrings(expected, out.written());
 }
 
@@ -112,10 +112,10 @@ test "problems say where, and do not hide each other" {
         \\net A U2.3
         \\net U2.5 U2.6
     ,
-        \\1:1: quantun is neither design, quantum, supply or net, nor a part, whose name has a number in it (U1)
+        \\1:1: quantun is neither design, quantum, delay, supply or net, nor a part, whose name has a number in it (U1)
         \\2:9: 1V measures something else; expected a time, as 1ps
         \\3:11: expected: supply <net> <voltage>
-        \\4:11: expected: <part> <type or value>
+        \\4:11: DIP is one thing too many: expected <part> <type or value>
         \\5:4: expected a resistance, as 4.7k
         \\7:1: U2 is on line 6 already
         \\8:12: there is no part U9
@@ -123,9 +123,45 @@ test "problems say where, and do not hide each other" {
         \\9:12: expected a pin after the '.'
         \\9:16: loose is not a pin, as U1.CP
         \\9:24: -1pF is less than nothing
-        \\9:29: a net has trace= and c=, not size=
+        \\9:29: a net has trace=, c= and pull=, not size=
         \\10:5: A is on another line already; a net goes on in an indented line
         \\11:5: expected the net's name, which has no '.' or '=' in it
+        \\
+    );
+}
+
+test "delays, levels at first and pulls" {
+    var n = try root.read(gpa,
+        \\delay 10ns
+        \\G1 nor2 delay=9ns start=1
+        \\G2 nor2 fall=7ns
+        \\net A G1.Y pull=down
+    );
+    defer n.deinit();
+    try expectEqual(0, n.problems.len);
+    try expectEqualStrings("10ns", n.delay.?.word);
+    try expectEqual(9, n.parts[0].rise.?.value.v);
+    try expectEqual(9, n.parts[0].fall.?.value.v);
+    try expectEqual(true, n.parts[0].start);
+    try expectEqual(null, n.parts[1].rise);
+    try expectEqual(7, n.parts[1].fall.?.value.v);
+    try expectEqual(null, n.parts[1].start);
+    try expectEqual(.down, n.nets[0].pull);
+
+    try expectProblems(
+        \\delay 0ns
+        \\G1 nor2 delay=9ns rise=2ns start=2 colour=red
+        \\R1 1k delay=2ns
+        \\net A G1.Y pull=none
+        \\net B pull=up pull=up
+    ,
+        \\1:7: a delay must be more than nothing
+        \\2:19: rise=2ns says what was said already
+        \\2:34: an output starts at 0 or 1
+        \\2:36: a part has delay=, rise=, fall= and start=, not colour=
+        \\3:7: delay=2ns is one thing too many: expected <part> <type or value>
+        \\4:17: a net is pulled up or down
+        \\5:15: pull= is given twice
         \\
     );
 }
@@ -157,7 +193,7 @@ test "damaged text is read without harm" {
         defer n.deinit();
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        try n.tell(&out.writer);
+        try n.tell(n.problems, &out.writer);
         var told = std.mem.splitScalar(u8, out.written(), '\n');
         for (n.problems) |p| {
             const at = n.place(p.word);

@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Netlists whose behaviour can be worked out by hand.
+
+const std = @import("std");
+const netlist = @import("netlist");
+const sim = @import("sim");
+const Design = @import("design.zig").Design;
+const gpa = std.testing.allocator;
+const expectEqual = std.testing.expectEqual;
+const expectEqualStrings = std.testing.expectEqualStrings;
+
+const Loaded = struct {
+    n: *netlist.Netlist,
+    d: Design,
+
+    fn init(a: std.mem.Allocator, source: []const u8) !Loaded {
+        const n = try a.create(netlist.Netlist);
+        errdefer a.destroy(n);
+        n.* = try netlist.read(a, source);
+        errdefer n.deinit();
+        return .{ .n = n, .d = try .init(a, n) };
+    }
+
+    fn deinit(l: *Loaded) void {
+        const a = l.n.arena.child_allocator;
+        l.d.deinit();
+        l.n.deinit();
+        a.destroy(l.n);
+    }
+
+    fn set(l: *Loaded, name: []const u8, level: sim.Level, when: u64) !void {
+        try l.d.set(l.d.find(name).?, level, when);
+    }
+
+    /// The net's level in that quantum.
+    fn at(l: *Loaded, name: []const u8, when: u64) !sim.Level {
+        try l.d.sim.run(when);
+        return l.d.levelOf(l.d.find(name).?);
+    }
+
+    fn expectProblems(l: *Loaded, expected: []const u8) !void {
+        try expectEqual(0, l.n.problems.len);
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try l.n.tell(l.d.problems, &out.writer);
+        try expectEqualStrings(expected, out.written());
+    }
+
+    fn expectConflicts(l: *Loaded, expected: []const u8) !void {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try l.d.tellConflicts(&out.writer);
+        try expectEqualStrings(expected, out.written());
+    }
+};
+
+test "a latch of two gates" {
+    var l: Loaded = try .init(gpa,
+        \\quantum 1ns
+        \\delay 10ns
+        \\G1 nor2
+        \\G2 nor2
+        \\net R in G1.A
+        \\net S in G2.A
+        \\net Q out G1.Y G2.B
+        \\net QN    G2.Y G1.B
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    try l.set("R", .low, 1);
+    try l.set("S", .high, 1);
+    try l.set("S", .low, 50);
+    try expectEqual(.unknown, try l.at("Q", 20));
+    try expectEqual(.high, try l.at("Q", 21));
+    try expectEqual(.high, try l.at("Q", 100));
+    try l.set("R", .high, 101);
+    try l.set("R", .low, 150);
+    try expectEqual(.high, try l.at("Q", 110));
+    try expectEqual(.low, try l.at("Q", 111));
+    try expectEqual(.low, try l.at("Q", 500));
+    try expectEqual(.high, try l.at("QN", 500));
+}
+
+test "a ring of three inverters, with a level to start from" {
+    var l: Loaded = try .init(gpa,
+        \\G1 inverter rise=9ns fall=7ns start=1
+        \\G2 inverter rise=9ns fall=7ns start=0
+        \\G3 inverter rise=9ns fall=7ns start=1
+        \\net A G1.Y G2.A
+        \\net B G2.Y G3.A
+        \\net C G3.Y G1.A
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    // A falls at 7 ns; once round is two rises and a fall, or the reverse.
+    try expectEqual(.high, try l.at("A", 6_999));
+    try expectEqual(.low, try l.at("A", 7_000));
+    try expectEqual(.high, try l.at("A", 7_000 + 25_000));
+    try l.d.sim.run(7_000 + 100 * 48_000 - 1);
+    // Twice in each 48 ns.
+    try expectEqual(200, l.d.sim.changeCount(l.d.nets[0].output));
+}
+
+const bus =
+    \\quantum 1ns
+    \\delay 5ns
+    \\supply VCC 5V
+    \\supply GND 0V
+    \\T1 tristate
+    \\T2 tristate
+    \\R1 10k
+    \\G1 inverter
+    \\net VCC T1.A R1.1
+    \\net GND T2.A
+    \\net E1 in T1.EN
+    \\net E2 in T2.EN
+    \\net BUS T1.Y T2.Y R1.2 G1.A
+    \\net N   G1.Y
+;
+
+test "a bus with a pull-up, handed over and fought over" {
+    var l: Loaded = try .init(gpa, bus);
+    defer l.deinit();
+    try l.expectProblems("");
+    try l.set("E1", .low, 1);
+    try l.set("E2", .low, 1);
+    try expectEqual(.high, try l.at("BUS", 10));
+    try l.set("E2", .high, 20);
+    try expectEqual(.low, try l.at("BUS", 25));
+    try expectEqual(.high, try l.at("N", 30));
+    // Handed over in one quantum: never both, never neither.
+    try l.set("E2", .low, 40);
+    try l.set("E1", .high, 40);
+    try expectEqual(.high, try l.at("BUS", 45));
+    // First unknown, then high, low, high.
+    try expectEqual(3, l.d.sim.changeCount(l.d.nets[l.d.find("BUS").?].output));
+    try l.expectConflicts("");
+    try l.set("E2", .high, 60);
+    try expectEqual(.unknown, try l.at("BUS", 65));
+    try expectEqual(.unknown, try l.at("N", 70));
+    try l.expectConflicts("BUS: in quantum 65, T2.Y drives it low and T1.Y high\n");
+    try l.set("E1", .low, 80);
+    try expectEqual(.low, try l.at("BUS", 85));
+}
+
+test "a net that is not driven" {
+    var l: Loaded = try .init(gpa,
+        \\T1 tristate
+        \\G1 inverter
+        \\net A in T1.A
+        \\net E in T1.EN
+        \\net X T1.Y G1.A
+        \\net Y G1.Y
+        \\net O in pull=down
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    try l.set("A", .high, 1);
+    try l.set("E", .high, 1);
+    try l.set("E", .low, 10);
+    try expectEqual(.low, try l.at("Y", 5));
+    try expectEqual(.none, try l.at("X", 20));
+    try expectEqual(.unknown, try l.at("Y", 20));
+    try l.set("O", .high, 30);
+    try l.set("O", .none, 40);
+    try expectEqual(.high, try l.at("O", 30));
+    try expectEqual(.low, try l.at("O", 40));
+}
+
+test "a flip-flop that divides its clock by two" {
+    var l: Loaded = try .init(gpa,
+        \\quantum 1ns
+        \\F1 flipflop delay=20ns start=0
+        \\G1 inverter delay=10ns
+        \\X1 inverter delay=500ns start=0
+        \\net CLK X1.Y X1.A F1.CP
+        \\net Q   F1.Q G1.A
+        \\net D   G1.Y F1.D
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    // The clock rises at 500, 1500 and so on; 1000 of them.
+    try l.d.sim.run(1_000_000);
+    try expectEqual(1000, l.d.sim.changeCount(l.d.nets[l.d.find("Q").?].output));
+}
+
+test "every gate by its name" {
+    const gates = @import("gates.zig");
+    for (gates.all) |g| {
+        if (!std.ascii.isDigit(g.name[g.name.len - 1])) continue;
+        var text: std.Io.Writer.Allocating = .init(gpa);
+        defer text.deinit();
+        try text.writer.print("G1 {s}\nnet Y G1.Y\n", .{g.name});
+        for (g.inputs) |i| try text.writer.print("net {s}1 in G1.{s}\n", .{ i, i });
+        const op = g.name[0 .. g.name.len - 1];
+        const inverts = op[0] == 'n' or op[0] == 'x' and op[1] == 'n';
+        var l: Loaded = try .init(gpa, text.written());
+        defer l.deinit();
+        try l.expectProblems("");
+        for (0..@as(usize, 1) << @intCast(g.inputs.len)) |v| {
+            const t = l.d.sim.now();
+            for (1..g.inputs.len + 1, 0..) |net, k| try l.d.set(@intCast(net), .of(v >> @intCast(k) & 1 == 1), t + 1);
+            try l.d.sim.run(t + 10);
+            const ones = @popCount(v);
+            const plain = switch (op[op.len - 1]) {
+                'd' => ones == g.inputs.len,
+                else => if (op[0] == 'x') ones % 2 == 1 else ones > 0,
+            };
+            try expectEqual(sim.Level.of(plain != inverts), l.d.levelOf(0));
+        }
+    }
+}
+
+test "problems" {
+    var l: Loaded = try .init(gpa,
+        \\supply VCC 5V
+        \\supply GND 0V
+        \\supply NEG -5V
+        \\U1 74HC161
+        \\G1 nand2 delay=0.1ps
+        \\G2 inverter rise=5ms fall=1ns
+        \\G3 inverter
+        \\R1 1k
+        \\R2 1k
+        \\R3 1k
+        \\R4 1k
+        \\net VCC R1.1 G3.Y
+        \\net GND R2.1
+        \\net NEG R4.1
+        \\net A   R1.2 R2.2 G1.A U1.3
+        \\net B   G1.Y G1.X R3.1 R3.3
+        \\net C   G2.A R3.2 R4.2
+        \\net D   G3.A G1.B pull=up
+    );
+    defer l.deinit();
+    try l.expectProblems(
+        \\4:4: there is no gate 74HC161
+        \\5:16: 0.1ps is less than a quantum
+        \\6:18: 5ms is more quanta than a delay may have
+        \\10:1: R3 is between two nets and no supply, which means nothing to logical nets
+        \\11:1: R4 pulls to less than 0 V, which means nothing to logical nets
+        \\12:17: G3.Y is an output, and VCC a supply
+        \\15:5: A is pulled up and down: a logical net is unknown then while nothing drives it
+        \\16:17: a gate nand2 has the pins A, B and Y
+        \\16:27: R3 has the pins 1 and 2
+        \\17:5: nothing drives C
+        \\
+    );
+    // It runs all the same.
+    try expectEqual(.unknown, try l.at("A", 10));
+    try expectEqual(.high, try l.at("D", 10));
+    var loose: Loaded = try .init(gpa, "F1 flipflop\nnet Q F1.Q");
+    defer loose.deinit();
+    try loose.expectProblems("1:1: F1.D is on no net\n1:1: F1.CP is on no net\n");
+}
+
+test "damaged netlists are made and run without harm" {
+    const sound = "R2 1k\nL1 latch start=1\nnet Z pull=up L1.Q R2.2\nnet M G1.B L1.D L1.G\n" ++ bus;
+    var prng: std.Random.DefaultPrng = .init(1);
+    const r = prng.random();
+    for (0..3000) |_| {
+        var text: [sound.len]u8 = sound.*;
+        for (0..r.intRangeAtMost(usize, 1, 6)) |_| {
+            // A piece of it over another, so that much still has a meaning.
+            const len = r.intRangeAtMost(usize, 1, 12);
+            const from = r.uintLessThan(usize, text.len - len);
+            const to = r.uintLessThan(usize, text.len - len);
+            @memmove(text[to..][0..len], text[from..][0..len]);
+        }
+        var l: Loaded = try .init(gpa, &text);
+        defer l.deinit();
+        for (l.d.nets, 0..) |net, i| if (net.port != null) try l.d.set(@intCast(i), .high, 1);
+        for (0..50) |_| try l.d.sim.run(l.d.sim.next() orelse break);
+        var out: std.Io.Writer.Discarding = .init(&.{});
+        try l.d.tellConflicts(&out.writer);
+        try l.n.tell(l.d.problems, &out.writer);
+    }
+}
+
+test "out of memory anywhere leaves nothing behind" {
+    try std.testing.checkAllAllocationFailures(gpa, struct {
+        fn run(a: std.mem.Allocator) !void {
+            var l: Loaded = try .init(a, bus);
+            defer l.deinit();
+            try l.set("E1", .high, 1);
+            try l.d.sim.run(100);
+        }
+    }.run, .{});
+}

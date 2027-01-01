@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! What a wire carries. Undriven and weakly driven wires are to come.
+//! What an output drives and a net carries.
 
 const std = @import("std");
 
@@ -7,6 +7,14 @@ pub const Level = enum(u8) {
     low,
     high,
     unknown,
+    /// Not driven (nc).
+    none,
+
+    /// What an input makes of it. Logically, a net that nothing drives may
+    /// be read as anything.
+    pub fn sampled(l: Level) Level {
+        return if (l == .none) .unknown else l;
+    }
 
     pub fn of(b: bool) Level {
         return if (b) .high else .low;
@@ -16,7 +24,7 @@ pub const Level = enum(u8) {
         return switch (a) {
             .low => .high,
             .high => .low,
-            .unknown => .unknown,
+            .unknown, .none => .unknown,
         };
     }
 
@@ -31,7 +39,7 @@ pub const Level = enum(u8) {
     }
 
     pub fn differ(a: Level, b: Level) Level {
-        if (a == .unknown or b == .unknown) return .unknown;
+        if (a.sampled() == .unknown or b.sampled() == .unknown) return .unknown;
         return .of(a != b);
     }
 };

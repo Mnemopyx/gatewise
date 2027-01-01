@@ -16,6 +16,8 @@ pub const Netlist = struct {
     design: []const u8 = "",
     /// The length of one step of time.
     quantum: Quantity,
+    /// What a gate without a delay of its own takes.
+    delay: ?Written = null,
     parts: []const Part = &.{},
     nets: []const Net = &.{},
     /// In the order of the text. With any, the rest may be incomplete.
@@ -25,12 +27,13 @@ pub const Netlist = struct {
         n.arena.deinit();
     }
 
-    /// Writes the problems, each with its line and column.
-    pub fn tell(n: *const Netlist, out: *std.Io.Writer) std.Io.Writer.Error!void {
-        // They are in order: each is counted from the one before.
+    /// Writes problems found in this text, each with its line and column.
+    /// They are in the order of the text, as `sort` puts them.
+    pub fn tell(n: *const Netlist, problems: []const Problem, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        // Each is counted from the one before.
         var at: Place = .{ .line = 1, .column = 1 };
         var from = n.source;
-        for (n.problems) |p| {
+        for (problems) |p| {
             at = at.past(from[0 .. @intFromPtr(p.word.ptr) - @intFromPtr(from.ptr)]);
             from = from[@intFromPtr(p.word.ptr) - @intFromPtr(from.ptr) ..];
             try out.print("{d}:{d}: {s}\n", .{ at.line, at.column, p.text });
@@ -48,6 +51,11 @@ pub const Part = struct {
     /// "U1", "R3".
     name: []const u8,
     kind: Kind,
+    /// How long its outputs take to go high, and low, if it says so itself.
+    rise: ?Written = null,
+    fall: ?Written = null,
+    /// The level its output has shown for long when time begins.
+    start: ?bool = null,
 
     pub const Kind = union(enum) {
         /// An IC or any other part of a library: "74HC161". Whether there
@@ -67,10 +75,16 @@ pub const Net = struct {
     /// How long its wire is, and the capacitance it adds.
     trace: ?Quantity = null,
     capacitance: ?Quantity = null,
+    /// Its level where nothing drives it, without a resistor for it.
+    pull: Pull = .none,
     pins: []const Pin = &.{},
 
     pub const Port = enum { none, in, out };
+    pub const Pull = enum { none, up, down };
 };
+
+/// A value, and where it stands.
+pub const Written = struct { value: Quantity, word: []const u8 };
 
 pub const Pin = struct {
     /// Index in `Netlist.parts`.
@@ -84,6 +98,14 @@ pub const Problem = struct {
     /// missing.
     word: []const u8,
     text: []const u8,
+
+    pub fn sort(problems: []Problem) void {
+        std.mem.sort(Problem, problems, {}, earlier);
+    }
+
+    fn earlier(_: void, a: Problem, b: Problem) bool {
+        return @intFromPtr(a.word.ptr) < @intFromPtr(b.word.ptr);
+    }
 };
 
 /// Both counted from 1; the column in characters.
