@@ -7,6 +7,7 @@ const std = @import("std");
 const root = @import("root.zig");
 const Level = root.Level;
 const Circuit = @import("random_circuit.zig").Circuit;
+const Mix = @import("random_circuit.zig").Mix;
 const gpa = std.testing.allocator;
 const until = Circuit.until;
 
@@ -35,6 +36,7 @@ const Plain = struct {
             const v: Level = switch (n.kind) {
                 .port => unreachable,
                 .inverter => in[0].not(),
+                .buffer => in[0],
                 .nand2 => in[0].both(in[1]).not(),
                 .nor3 => in[0].either(in[1]).either(in[2]).not(),
                 .xor2 => in[0].differ(in[1]),
@@ -70,13 +72,9 @@ const Plain = struct {
     }
 
     fn onNet(p: *const Plain, c: *const Circuit, net: u32, t: ?usize) Level {
-        var l: Level = .none;
-        for (c.nodes[0..c.len], 0..) |n, i| if (n.net == net) {
-            const x = if (t) |at| p.shown[i][at] else n.start;
-            if (x == .none) continue;
-            l = if (l == .none or l == x) x else .unknown;
-        };
-        return if (l == .none) c.nodes[net].pull else l;
+        var m: Mix = .{ .weak = c.nodes[net].pull };
+        for (c.nodes[0..c.len], 0..) |n, i| if (n.net == net) m.add(if (t) |at| p.shown[i][at] else n.start, n.weak);
+        return m.level();
     }
 };
 

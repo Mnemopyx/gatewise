@@ -75,6 +75,8 @@ pub const Sim = struct {
         in_changes: bool = false,
         /// The shared net it drives, an index in `Sim.shared`.
         joined: u32 = none,
+        /// Drives as a pull does.
+        weak: bool = false,
     };
 
     /// A net with several outputs on it, or with a pull. It is an output
@@ -82,9 +84,11 @@ pub const Sim = struct {
     pub const Shared = struct {
         output: u32,
         drivers: []const u32,
-        /// Its level where nothing drives it.
+        /// Those that are weak, and count only where none of the others does.
+        weak: []const u32,
+        /// Always there, and weak too; `.none` for none.
         pull: Level,
-        /// How many of its drivers show each.
+        /// How many of `drivers` show each.
         low: u32 = 0,
         high: u32 = 0,
         unknown: u32 = 0,
@@ -101,10 +105,13 @@ pub const Sim = struct {
             };
         }
 
-        pub fn level(n: *const Shared) Level {
+        pub fn level(n: *const Shared, outputs: []const OutputState) Level {
             if (n.unknown != 0 or n.inConflict()) return .unknown;
             if (n.low != 0) return .low;
-            return if (n.high != 0) .high else n.pull;
+            if (n.high != 0) return .high;
+            var l = n.pull;
+            for (n.weak) |o| l = l.with(outputs[o].level);
+            return l;
         }
 
         fn inConflict(n: *const Shared) bool {
@@ -275,7 +282,7 @@ pub const Sim = struct {
             const n = &s.shared[i];
             n.unsettled = false;
             if (n.inConflict()) s.noteConflict(n, t);
-            s.change(n.output, n.level(), t);
+            s.change(n.output, n.level(s.outputs), t);
         }
         s.unsettled.clearRetainingCapacity();
     }
@@ -305,8 +312,10 @@ pub const Sim = struct {
         if (ev.later == none) out.last = none else s.queue.events.items[ev.later].earlier = none;
         if (out.joined != none) {
             const n = &s.shared[out.joined];
-            if (n.count(out.level)) |c| c.* -= 1;
-            if (n.count(ev.level)) |c| c.* += 1;
+            if (!out.weak) {
+                if (n.count(out.level)) |c| c.* -= 1;
+                if (n.count(ev.level)) |c| c.* += 1;
+            }
             if (!n.unsettled) s.unsettled.appendAssumeCapacity(out.joined);
             n.unsettled = true;
         }

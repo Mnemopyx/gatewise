@@ -65,6 +65,7 @@ net CLK CK1.A CK1.Y
 | `inverter`, `buffer` | `A`, `Y` |
 | `and2` to `and8`, and so `nand`, `or`, `nor`, `xor`, `xnor` | `A`, `B` … `H`, `Y` |
 | `tristate` | `A`, `EN`, `Y`: drives `Y` while `EN` is 1 |
+| `pull` | `A`, `EN`, `Y`: a pull that is switched: while `EN` is 1 it pulls `Y` to the level of `A`, and whatever else drives wins |
 | `latch` | `D`, `G`, `Q`: follows `D` while `G` is 1 |
 | `flipflop` | `D`, `CP`, `Q`: takes `D` when `CP` rises |
 
@@ -92,6 +93,7 @@ net C N3.Y N1.A
 | Type | Pins, in the order of their numbers |
 |---|---|
 | `74x138`, `74HC138` | `A` `B` `C` `G2A` `G2B` `G1` `Y7` `GND` `Y6` `Y5` `Y4` `Y3` `Y2` `Y1` `Y0` `VCC` |
+| `74x04`, `74x14` | `1A` `1Y` `2A` `2Y` `3A` `3Y` `GND` `4Y` `4A` `5Y` `5A` `6Y` `6A` `VCC` |
 | `74x161`, `74HC161` | `CLR` `CLK` `A` `B` `C` `D` `ENP` `GND` `LOAD` `ENT` `QD` `QC` `QB` `QA` `RCO` `VCC` |
 | `74x574`, `74HC574` | `OE` `1D` … `8D` `GND` `CLK` `8Q` … `1Q` `VCC` |
 
@@ -99,14 +101,15 @@ These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so doe
 
 `74x161` is the counter in no logic family yet, and `74HC161` the same in one. Without a family all its delays are that of the design, or its own `delay=`. In a family they are the typical ones of its data sheet, at 4.5 V, 25 °C and 50 pF, and it has no properties. A chip's `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
 
-## What only joins nets
+## Links and keepers
 
 | Type | Pins |
 |---|---|
 | `link` | `A`, `B`: a wire link, or a jumper that is in place |
+| `keeper` | `A`: a bus hold: where nothing drives the net, it stays at the level it had |
 | `shunt8` | `A1` … `A8`, `B1` … `B8`, across from each other in a 16-pin DIP |
 
-The nets on both sides of such a pass-through are one net under two names: what drives, pulls or supplies the one does so for the other, with no delay between. A pin that leads to nothing is no mistake.
+The nets on both sides of a link are one net under two names: what drives, pulls or supplies the one does so for the other, with no delay between. A pin that leads to nothing is no mistake.
 
 ## Pins of other kinds
 

@@ -124,6 +124,13 @@ pub const Builder = struct {
         o.driven = level;
     }
 
+    /// The output drives as weakly as a pull: on a net it counts only where
+    /// no other does, and is in conflict with none. Weak ones that disagree
+    /// leave the net unknown.
+    pub fn weaken(b: *Builder, output: sim.Output) void {
+        b.outputs.items[@backingInt(output)].weak = true;
+    }
+
     /// A net that any number of outputs drive, and its level where none
     /// does: a pull, or `.none`. What is given back stands for the net, and
     /// an input connected to one of the outputs is on it all the same.
@@ -159,11 +166,18 @@ pub const Builder = struct {
         const shared = try a.alloc(Sim.Shared, b.shared.items.len);
         for (shared, b.shared.items, 0..) |*n, x, i| {
             const end = if (i + 1 < shared.len) b.shared.items[i + 1].first_driver else drivers.len;
-            n.* = .{ .output = x.output, .pull = x.pull, .drivers = drivers[x.first_driver..end] };
+            // The weak ones to the end.
+            const all = drivers[x.first_driver..end];
+            var strong: usize = 0;
+            for (all) |*d| if (!outputs[d.*].weak) {
+                std.mem.swap(u32, d, &all[strong]);
+                strong += 1;
+            };
+            n.* = .{ .output = x.output, .pull = x.pull, .drivers = all[0..strong], .weak = all[strong..] };
             for (n.drivers) |d| if (n.count(outputs[d].level)) |c| {
                 c.* += 1;
             };
-            outputs[x.output].level = n.level();
+            outputs[x.output].level = n.level(outputs);
         }
 
         const wires = try a.alloc(Wire, b.wires.items.len);

@@ -38,6 +38,12 @@ pub const Level = enum(u8) {
         return a.not().both(b.not()).not();
     }
 
+    /// Of two that drive a net equally hard.
+    pub fn with(a: Level, b: Level) Level {
+        if (a == .none or a == b) return b;
+        return if (b == .none) a else .unknown;
+    }
+
     pub fn differ(a: Level, b: Level) Level {
         if (a.sampled() == .unknown or b.sampled() == .unknown) return .unknown;
         return .of(a != b);

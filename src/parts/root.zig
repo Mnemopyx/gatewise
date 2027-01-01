@@ -8,11 +8,14 @@ const sim = @import("sim");
 pub const Type = struct {
     /// "nand2", "74HC161".
     name: []const u8,
-    /// The same part with no logic family, which this one is a
-    /// specialization of: "74x161" for "74HC161". Its pins, with their IDs,
-    /// and what it does are inherited, and defined there only.
+    /// What this one is a specialization of: "74x161", in no logic family,
+    /// for "74HC161". Its pins, with their IDs, and what it does are
+    /// inherited, and defined there only.
     prototype: ?*const Type = null,
+    /// As defined; `pin` has what this type adds.
     pins: []const Pin,
+    /// What it adds to pins it inherits. It cannot change their ID or role.
+    adds: []const Added = &.{},
     body: union(enum) {
         /// One node, its pins in the order of the kind's inputs and then
         /// its output. How long it takes is the design's to say.
@@ -21,6 +24,27 @@ pub const Type = struct {
         /// Does nothing but join nets, if that.
         passive,
     },
+
+    pub const Added = struct { id: u16, tags: Pin.Tags = .{}, pull: Pin.Pull = .none };
+
+    /// The pin with that index, as it is in this type.
+    pub fn pin(t: *const Type, index: usize) Pin {
+        var p = t.pins[index];
+        for (t.adds) |x| if (x.id == p.id) {
+            p.tags = p.tags.also(x.tags);
+            if (x.pull != .none) p.pull = x.pull;
+        };
+        return p;
+    }
+
+    /// One that does the same, with more to some of its pins.
+    pub fn with(comptime t: *const Type, name: []const u8, comptime adds: []const Added) Type {
+        var x = t.*;
+        x.name = name;
+        x.prototype = t;
+        x.adds = t.adds ++ adds;
+        return x;
+    }
 
     /// It in a logic family, which adds how long it takes.
     pub fn in(comptime t: *const Type, name: []const u8, delays: *const [t.body.chip.ways.len]f64) Type {
@@ -76,9 +100,11 @@ pub const Pin = struct {
     /// Of a passive pin: all with the same number, not 0, are one piece of
     /// metal, and the nets on them one net.
     conductor: u8 = 0,
-    /// What a resistor inside pulls it to: `.high`, `.low` or `.none`. It
-    /// holds the pin where no net is on it, and a net that nothing drives.
-    pull: sim.Level = .none,
+    /// Inside the part. It has a say only where nothing drives.
+    pull: Pull = .none,
+    /// An output that is itself a pull, which the part switches on and off,
+    /// or up and down.
+    weak: bool = false,
     tags: Tags = .{},
 
     /// What a diagram is to show at the pin. It changes nothing in a
@@ -96,7 +122,17 @@ pub const Pin = struct {
         /// An output that drives low or lets go, and never drives high: open
         /// collector or open drain.
         open_drain: bool = false,
+
+        /// All of either.
+        pub fn also(a: Tags, b: Tags) Tags {
+            const Bits = @Int(.unsigned, @bitSizeOf(Tags));
+            return @bitCast(@as(Bits, @bitCast(a)) | @as(Bits, @bitCast(b)));
+        }
     };
+
+    /// `hold`, a bus hold or keeper, follows the net and pulls it to the
+    /// level it had last.
+    pub const Pull = enum { none, up, down, hold };
 
     /// Any type may have pins of any of these.
     pub const Role = enum {
@@ -136,8 +172,11 @@ pub const all: []const Type = @import("gates.zig").all ++ [_]Type{
     @import("counter_161.zig").hc,
     @import("register_574.zig").any,
     @import("register_574.zig").hc,
+    @import("inverters.zig").plain,
+    @import("inverters.zig").schmitt,
     @import("passive.zig").link,
     @import("passive.zig").shunt,
+    @import("passive.zig").keeper,
 };
 
 pub fn find(name: []const u8) ?*const Type {

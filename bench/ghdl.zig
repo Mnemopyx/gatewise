@@ -100,10 +100,10 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
         const on: ?u32 = if (c.shared(n.net)) n.net else null;
         if (n.kind == .port) {
             try out.writeAll("process begin\n");
-            if (on) |net| try out.print(" n{d} <= {s};\n", .{ net, literal(n.start) });
+            if (on) |net| try out.print(" n{d} <= {s};\n", .{ net, driven(c, i, n.start) });
             for (c.stimuli) |s| if (s.port == i) {
                 try out.writeAll(" ");
-                try send(i, on, s.level, s.when, out);
+                try send(c, i, on, s.level, s.when, out);
                 try out.writeAll("\n");
             };
             try out.writeAll(" wait;\nend process;\n");
@@ -120,11 +120,12 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
         try out.print(")\n variable q : std_logic := {s}; variable c : std_logic := {s};", .{ literal(n.start), literal(startOf(c, nodes[n.wires[1].from].net).sampled()) });
         try out.writeAll(" variable v, d : std_logic; variable sent, begun : boolean := false;\nbegin\n");
         // A driver is at its first level until then, and so has to say it.
-        if (on) |net| try out.print(" if not begun then n{d} <= {s}; begun := true; end if;\n", .{ net, literal(n.start) });
+        if (on) |net| try out.print(" if not begun then n{d} <= {s}; begun := true; end if;\n", .{ net, driven(c, i, n.start) });
         try out.writeAll(" sent := true;\n");
         switch (n.kind) {
             .port => unreachable,
             .inverter => try formula(c, &n, i, " v := not A;\n", out),
+            .buffer => try formula(c, &n, i, " v := A;\n", out),
             .nand2 => try formula(c, &n, i, " v := A nand B;\n", out),
             .nor3 => try formula(c, &n, i, " v := not (A or B or C);\n", out),
             .xor2 => try formula(c, &n, i, " v := A xor B;\n", out),
@@ -146,7 +147,7 @@ fn vhdl(c: *const Circuit, seed: u64, out: *std.Io.Writer) !void {
         try out.writeAll(" if sent then\n  case v is\n");
         for ([_]sim.Level{ .high, .low, .none, .unknown }) |l| {
             if (l == .unknown) try out.writeAll("   when others => ") else try out.print("   when {s} => ", .{literal(l)});
-            try send(i, on, l, switch (l) {
+            try send(c, i, on, l, switch (l) {
                 .high => n.rise,
                 .low => n.fall,
                 .none, .unknown => @min(n.rise, n.fall),
@@ -174,18 +175,27 @@ fn watch(letter: u8, i: usize, start: sim.Level, out: *std.Io.Writer) !void {
 }
 
 /// From the output's own signal, and on the net it shares.
-fn send(i: usize, on: ?u32, l: sim.Level, after: u64, out: *std.Io.Writer) !void {
+fn send(c: *const Circuit, i: usize, on: ?u32, l: sim.Level, after: u64, out: *std.Io.Writer) !void {
     try out.print("o{d} <= transport {s} after {d} ps;", .{ i, literal(l), after });
-    if (on) |net| try out.print(" n{d} <= transport {s} after {d} ps;", .{ net, literal(l), after });
+    if (on) |net| try out.print(" n{d} <= transport {s} after {d} ps;", .{ net, driven(c, i, l), after });
+}
+
+/// As hard as the node does.
+fn driven(c: *const Circuit, node: usize, l: sim.Level) []const u8 {
+    if (!c.nodes[node].weak) return literal(l);
+    return switch (l) {
+        .low => "'L'",
+        .high => "'H'",
+        .unknown => "'W'",
+        .none => "'Z'",
+    };
 }
 
 /// What the net shows before time begins.
 fn startOf(c: *const Circuit, net: u32) sim.Level {
-    var l: sim.Level = .none;
-    for (c.nodes[0..c.len]) |n| if (n.net == net and n.start != .none) {
-        l = if (l == .none or l == n.start) n.start else .unknown;
-    };
-    return if (l == .none) c.nodes[net].pull else l;
+    var m: sim.Mix = .{ .weak = c.nodes[net].pull };
+    for (c.nodes[0..c.len]) |n| if (n.net == net) m.add(n.start, n.weak);
+    return m.level();
 }
 
 fn netName(c: *const Circuit, node: u32, out: *std.Io.Writer) !void {

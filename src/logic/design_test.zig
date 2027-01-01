@@ -480,16 +480,16 @@ test "nets joined by pins that pass are one net" {
 /// pins more. No such part is made.
 const odd: parts.Type = .{ .name = "odd", .pins = &.{
     .{ .id = 1, .names = &.{"Y"}, .role = .out },
-    .{ .id = 2, .names = &.{"A"}, .role = .in, .pull = .high },
+    .{ .id = 2, .names = &.{"A"}, .role = .in, .pull = .up },
     .{ .id = 3, .names = &.{"X"}, .role = .nc },
     .{ .id = 4, .names = &.{"P"}, .role = .passive },
 }, .body = .{ .gate = sim.kinds.inverter } };
 const down: parts.Type = .{ .name = "down", .pins = &.{
     .{ .id = 1, .names = &.{"Y"}, .role = .out },
-    .{ .id = 2, .names = &.{"A"}, .role = .in, .pull = .low },
+    .{ .id = 2, .names = &.{"A"}, .role = .in, .pull = .down },
 }, .body = .{ .gate = sim.kinds.inverter } };
 const let_go: parts.Type = .{ .name = "lets", .pins = &.{
-    .{ .id = 1, .names = &.{"Y"}, .role = .out, .pull = .high },
+    .{ .id = 1, .names = &.{"Y"}, .role = .out, .pull = .up },
     .{ .id = 2, .names = &.{"A"}, .role = .in },
     .{ .id = 3, .names = &.{"EN"}, .role = .in },
 }, .body = .{ .gate = sim.kinds.tristate } };
@@ -536,6 +536,58 @@ test "pulls inside a part, pins that go nowhere, and passive ones" {
         .{ "FAR", .high },
         .{ "OUT", .high },
     }) |x| try expectEqual(x[1], d.levelOf(d.find(x[0]).?));
+}
+
+test "a bus that is held, and a pull that is switched" {
+    var l: Loaded = try .init(gpa,
+        \\delay 5ns
+        \\T1 tristate
+        \\K1 keeper
+        \\N1 inverter
+        \\net BUS T1.Y K1.A N1.A
+        \\net NB  N1.Y
+        \\net D  in T1.A
+        \\net E  in T1.EN
+        \\drive D 1 0@200ns
+        \\drive E 1 0@100ns 1@300ns 0@400ns
+        \\
+        \\P1 pull
+        \\T2 tristate
+        \\net SDA T2.Y P1.Y
+        \\net UP  in P1.A
+        \\net PE  in P1.EN
+        \\net D2  in T2.A
+        \\net E2  in T2.EN
+        \\drive UP 1 0@300ns
+        \\drive PE 0 1@100ns
+        \\drive D2 0
+        \\drive E2 0 1@200ns 0@400ns
+    );
+    defer l.deinit();
+    try l.expectProblems("");
+    for ([_]struct { []const u8, u64, sim.Level }{
+        // Nothing pulls yet.
+        .{ "SDA", 50, .none },
+        .{ "BUS", 104, .high },
+        // Let go of in the quantum 105 ns, with no gap.
+        .{ "BUS", 150, .high },
+        .{ "SDA", 105, .high },
+        // Driven low against the pull, which is no conflict.
+        .{ "SDA", 205, .low },
+        // The pull turns down, which does not show yet.
+        .{ "BUS", 305, .low },
+        .{ "SDA", 404, .low },
+        // BUS held low now.
+        .{ "BUS", 500, .low },
+        .{ "NB", 500, .high },
+        .{ "SDA", 500, .low },
+    }) |x| try expectEqual(x[2], try l.at(x[0], x[1] * 1000));
+    try expectEqual(4, l.d.sim.changeCount(l.d.nets[l.d.find("NB").?].output) + l.d.sim.changeCount(l.d.nets[l.d.find("BUS").?].output));
+    try l.expectConflicts("");
+
+    var both: Loaded = try .init(gpa, "K1 keeper\nnet X in K1.A pull=up\n");
+    defer both.deinit();
+    try both.expectProblems("2:5: X is pulled, and also held at the level it had: a logical net is unknown where the two differ and nothing drives it\n");
 }
 
 test "supplies joined with what they should not be" {

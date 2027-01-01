@@ -32,6 +32,12 @@ pub const all: []const Type = &([_]Type{
         .{ .id = 2, .names = &.{"A"}, .role = .in },
         .{ .id = 3, .names = &.{"EN"}, .role = .in },
     }, .body = .{ .gate = kinds.tristate } },
+    // A pull that is switched: as weak as a resistor, to the level of A.
+    .{ .name = "pull", .pins = &.{
+        .{ .id = 1, .names = &.{"Y"}, .role = .out, .weak = true, .tags = .{ .three_state = true } },
+        .{ .id = 2, .names = &.{"A"}, .role = .in },
+        .{ .id = 3, .names = &.{"EN"}, .role = .in },
+    }, .body = .{ .gate = kinds.tristate } },
     .{ .name = "latch", .pins = &.{
         .{ .id = 1, .names = &.{"Q"}, .role = .out },
         .{ .id = 2, .names = &.{"D"}, .role = .in },

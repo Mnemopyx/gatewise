@@ -29,6 +29,7 @@ pub const kinds = @import("kinds.zig");
 
 /// For checking it against other simulations.
 pub const Circuit = @import("random_circuit.zig").Circuit;
+pub const Mix = @import("random_circuit.zig").Mix;
 
 test {
     _ = @import("level.zig");

@@ -9,6 +9,7 @@ const kinds = root.kinds;
 pub const Kind = enum {
     port,
     inverter,
+    buffer,
     nand2,
     nor3,
     xor2,
@@ -24,6 +25,7 @@ pub const Kind = enum {
         return switch (k) {
             .port => kinds.port,
             .inverter => kinds.inverter,
+            .buffer => kinds.buffer,
             .nand2 => kinds.gate(.nand, 2),
             .nor3 => kinds.gate(.nor, 3),
             .xor2 => kinds.gate(.xor, 2),
@@ -42,11 +44,28 @@ pub const Node = struct {
     wires: [3]Wire,
     /// Another node on whose net its output is, or itself.
     net: u32,
+    /// Whether its output is.
+    weak: bool,
     /// Of the net that has this node's number.
     pull: root.Level,
 
     /// From the net a node's one output is on.
     pub const Wire = struct { from: u32, delay: u32 };
+};
+
+/// What a net shows, worked out from all that is on it.
+pub const Mix = struct {
+    strong: root.Level = .none,
+    weak: root.Level = .none,
+
+    pub fn add(m: *Mix, l: root.Level, weak: bool) void {
+        const to = if (weak) &m.weak else &m.strong;
+        to.* = to.with(l);
+    }
+
+    pub fn level(m: Mix) root.Level {
+        return if (m.strong == .none) m.weak else m.strong;
+    }
 };
 
 pub const Stimulus = struct { port: u32, when: u64, level: root.Level };
@@ -78,6 +97,7 @@ pub const Circuit = struct {
                 .start = if (unknowns and r.uintLessThan(u32, 4) == 0) .unknown else .of(r.boolean()),
                 .wires = undefined,
                 .net = @intCast(i),
+                .weak = i >= ports and r.uintLessThan(u32, 6) == 0,
                 .pull = if (r.uintLessThan(u32, 6) == 0) .of(r.boolean()) else .none,
             };
             // Mostly outputs that can let go share a net.
@@ -86,6 +106,12 @@ pub const Circuit = struct {
                 .from = r.uintLessThan(u32, c.len),
                 .delay = if (r.boolean()) 0 else r.intRangeAtMost(u32, 1, slowest),
             };
+            // Now and then it holds its net at the level it had.
+            if (n.kind == .buffer and r.boolean()) {
+                n.weak = true;
+                if (i > ports) n.net = c.nodes[r.uintLessThan(u32, @intCast(i))].net;
+                n.wires[0].from = n.net;
+            }
         }
         var at: [ports]u64 = @splat(0);
         for (&c.stimuli) |*s| {
@@ -116,6 +142,7 @@ pub const Circuit = struct {
             nodes[i] = try b.add(n.kind.sim(), .{ .rise = n.rise, .fall = n.fall });
             outputs[i] = nodes[i].out(0);
             b.start(outputs[i], n.start);
+            if (n.weak) b.weaken(outputs[i]);
         }
         for (order) |i| if (c.shared(i)) {
             var on: [max]root.Output = undefined;

@@ -25,7 +25,7 @@ const Bench = struct {
         var out: [20]sim.Output = undefined;
         var delays: [8]u32 = undefined;
         const chip = t.body.chip;
-        for (chip.delays.?, 0..) |ns, i| delays[i] = @intFromFloat(ns);
+        for (chip.ways, 0..) |_, i| delays[i] = if (chip.delays) |ns| @intFromFloat(ns[i]) else 5;
         try chip.build(&b, delays[0..chip.ways.len], in[0..t.count(.in)], out[0..t.count(.out)]);
         var at: [20]?sim.Output = @splat(null);
         var i: usize = 0;
@@ -93,8 +93,16 @@ test "pins are inherited, not repeated" {
         try expectEqual(p.pins, t.pins);
         try std.testing.expect(t.sharesPins(p));
         try expectEqual(p.body.chip.build, made.build);
-        try expectEqual(made.ways.len, made.delays.?.len);
+        if (made.delays) |d| try expectEqual(made.ways.len, d.len);
+        for (t.adds) |x| try std.testing.expect(t.byId(x.id) != null);
     };
+    // A 14 in place of a 04: the same pins, and more told of six of them.
+    const schmitt = root.find("74x14").?;
+    try std.testing.expect(schmitt.sharesPins(root.find("74x04").?));
+    for (schmitt.pins, 0..) |p, i| {
+        try expectEqual(p.role == .in, schmitt.pin(i).tags.schmitt);
+        try std.testing.expect(!root.find("74x04").?.pin(i).tags.schmitt);
+    }
     // A gate given more inputs and another function.
     try std.testing.expect(root.find("nand2").?.sharesPins(root.find("nor3").?));
     // The same IDs, but of other pins.
@@ -102,9 +110,10 @@ test "pins are inherited, not repeated" {
     try std.testing.expect(!root.find("74HC138").?.sharesPins(root.find("74HC161").?));
 }
 
-test "a pin that passes goes to another, and pulls are of inputs and outputs" {
+test "a pin that passes goes to another, and a supply has no pull" {
     for (root.all) |*t| for (t.pins, 0..) |p, i| {
-        if (p.pull != .none) try std.testing.expect(p.pull != .unknown and (p.role == .in or p.role == .out));
+        if (p.pull != .none) try std.testing.expect(p.role == .in or p.role == .out or p.role == .passive);
+        if (p.weak) try expectEqual(.out, p.role);
         if (p.conductor == 0) continue;
         try expectEqual(.passive, p.role);
         const other = for (t.pins, 0..) |x, k| {
@@ -115,7 +124,8 @@ test "a pin that passes goes to another, and pulls are of inputs and outputs" {
 }
 
 test "tags are of the pins they can be of" {
-    for (root.all) |*t| for (t.pins) |p| {
+    for (root.all) |*t| for (0..t.pins.len) |i| {
+        const p = t.pin(i);
         if (p.tags.clock or p.tags.schmitt) try expectEqual(.in, p.role);
         if (p.tags.three_state or p.tags.open_drain) try expectEqual(.out, p.role);
         if (p.tags.active_low) try std.testing.expect(p.role == .in or p.role == .out);

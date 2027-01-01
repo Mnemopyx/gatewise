@@ -164,6 +164,7 @@ const Maker = struct {
         inputs: std.ArrayList(sim.Input) = .empty,
         up: bool = false,
         down: bool = false,
+        hold: bool = false,
 
         fn pull(d: *const Draft) Level {
             if (d.up and d.down) return .unknown;
@@ -328,10 +329,11 @@ const Maker = struct {
             }
             made.named[k] = pin.name;
             const role = t.pins[k].role;
-            switch (t.pins[k].pull) {
-                .high => d.up = true,
-                .low => d.down = true,
-                .none, .unknown => {},
+            switch (t.pin(k).pull) {
+                .up => d.up = true,
+                .down => d.down = true,
+                .hold => d.hold = true,
+                .none => {},
             }
             var nth: usize = 0;
             for (t.pins[0..k]) |x| nth += @intFromBool(x.role == role);
@@ -342,6 +344,7 @@ const Maker = struct {
                     try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, s.name });
                 } else {
                     try d.drivers.append(m.a, made.out[nth]);
+                    if (t.pins[k].weak) m.b.weaken(made.out[nth]);
                     const owner = &m.owners.items[@backingInt(made.out[nth])].part;
                     owner.pin = pin.name;
                     owner.id = t.pins[k].id;
@@ -429,6 +432,16 @@ const Maker = struct {
                 if (supplyLevel(s) == .unknown and d.inputs.items.len > 0) try m.problem(s.name, "{s} is less than 0 V, which means nothing to logical inputs", .{s.name});
             } else if (d.up and d.down) try m.problem(net.name, "{s} is pulled up and down: a logical net is unknown then while nothing drives it", .{net.name});
             if (d.drivers.items.len == 0 and d.inputs.items.len > 0 and d.pull() == .none) try m.problem(net.name, "nothing drives {s}", .{net.name});
+            var keeper: ?sim.Node = null;
+            if (d.hold and supply == null) {
+                if (d.pull() != .none) try m.problem(net.name, "{s} is pulled, and also held at the level it had: a logical net is unknown where the two differ and nothing drives it", .{net.name});
+                // It follows the net a quantum later, and so still has the
+                // level from before when the last driver lets go.
+                keeper = m.b.add(sim.kinds.buffer, .same(1)) catch |e| return only(e);
+                try m.owners.append(m.a, .{ .net = @intCast(i) });
+                m.b.weaken(keeper.?.out(0));
+                try d.drivers.append(m.a, keeper.?.out(0));
+            }
 
             if (d.drivers.items.len == 1 and (supply != null or d.pull() == .none)) {
                 out.output = d.drivers.items[0];
@@ -436,6 +449,7 @@ const Maker = struct {
                 out.output = m.b.join(d.drivers.items, d.pull()) catch |e| return only(e);
                 try m.owners.append(m.a, .{ .net = @intCast(i) });
             }
+            if (keeper) |k| try d.inputs.append(m.a, k.in(0));
             for (d.inputs.items) |to| m.b.connect(out.output, to, 0) catch |e| return only(e);
         }
         for (nets, m.firsts) |*out, f| out.output = nets[f].output;
@@ -478,7 +492,8 @@ const Maker = struct {
         for (m.n.parts, m.made, 0..) |p, made, i| {
             const t = made.type orelse continue;
             var nth: usize = 0;
-            for (t.pins, made.named) |pin, named| {
+            for (made.named, 0..) |named, k| {
+                const pin = t.pin(k);
                 defer nth += @intFromBool(pin.role == .in);
                 if (named != null) continue;
                 switch (pin.role) {
@@ -489,7 +504,9 @@ const Maker = struct {
                     try m.problem(p.name, "{s}.{s} is on no net", .{ p.name, pin.names[0] });
                     continue;
                 }
-                const held = m.b.join(&.{}, pin.pull) catch |e| return only(e);
+                // Held at whatever it was when the power came on.
+                if (pin.pull == .hold) continue;
+                const held = m.b.join(&.{}, .of(pin.pull == .up)) catch |e| return only(e);
                 try m.owners.append(m.a, .{ .part = .{ .index = @intCast(i) } });
                 for (made.in[nth]) |x| if (x) |to| m.b.connect(held, to, 0) catch |e| return only(e);
             }

@@ -106,6 +106,11 @@ In the quantum where one output lets go and another takes over, receivers see on
 Proposed:
 
 - **Logical:** a net that nothing drives is 1 with a pull-up and 0 with a pull-down, and not nc. Anything that drives wins. It takes over in the quantum the last output lets go, or after a delay of its own if it has one (not built). Outputs that only ever drive 0 or nothing, with a pull-up, make a wired AND.
+- **Active pulls** (**decided 2027-01-01** that they are to be considered). Few simulators have them, as far as we know, though VHDL's weak levels allow for them. What they have in common is that the pull changes while time runs. So a pull is an output that is *weak*: its level counts only where no other output drives, it is in conflict with none, and two weak ones that disagree leave the net unknown. Built:
+  - *Switched* (`pull`): by a signal, as the port pins of many controllers have it. It may also change between up and down.
+  - *Bus hold* (`keeper`, and `.hold` for an input with one inside): a weak output that follows its own net a quantum later, and so keeps its last level when the last driver lets go. A pulse shorter than that does not turn it.
+  - *With a strong pulse,* not built: some outputs drive high for a moment and then leave it to a weak pull, as the ports of the 8051 do for two clocks, and the accelerators for I2C. That needs no more of a net: it is an output that drives and lets go, beside a weak one. Another output that drives low in that moment is a true conflict, and is told of.
+  - *On a behavioural net* each is a voltage behind a resistance that changes, or a current, and the keeper has thresholds.
 - **Behavioural:** a resistor with a value. It is weak and not absent: against the net's capacitance it takes time, by the net's RC, and it adds to what an output that drives low must sink. With voltages on the net nothing is added to this.
 - **One netlist for both.** A resistor from a net to a supply is a pull toward it: on a logical net only the direction counts, on a behavioural one the value too. `net SDA U1.3 U2.5 pull=up` is a logical one without a part.
 - **A divider on a behavioural net** has one voltage and one resistance, worked out when the simulation is built. Undriven, each input reads that voltage by its own family: 220 ohm up and 330 down from 5 V give 3.0 V behind 132 ohm, high for LS and HCT and not surely so for HC, which needs 3.5 V at 5 V. An output that drives has to work against both.
@@ -203,8 +208,8 @@ Built in `src/design`: the classes, a document of them changed in transactions, 
   - *They change nothing in a simulation.* The part itself does as they say, and the tests see to that where it can be seen from outside.
   - *How each is drawn* is the diagram's: the usual wedge for a clock, a circle or a bar over the name for active low, circle and wedge for a falling edge, the hysteresis loop for a Schmitt input, the triangle for three-state.
   - *The circle of a nand is no tag.* It belongs to the shape of the gate, as `Y` is one pin that all gates share.
-  - *Open:* a 74x14 is a 74x04 with Schmitt inputs, so a type may have to add a tag to a pin that it inherits.
   - *Proposed for blocks:* the designer tags their pins.
+- **A type may add to pins it inherits** (**decided 2027-01-01**): tags, or a pull, but it cannot change their ID or role. A 74x14 is a 74x04 with Schmitt inputs, and takes its place with the nets as they are.
 - **Looks are attached, and not part of what they are attached to.** `Shown` refers to the element; the element does not know of it, and the reverse index finds all there are. So an element may be drawn on several sheets or on none, a design read from a netlist has no looks until it is drawn, and a change of looks alone never touches the simulation.
 - **A chip may have several places on one sheet,** as the four gates of a 74HC00 are drawn apart. A net has no one place, but lines and labels.
 - **An attribute left out** is looked for in the style it is based on, then the sheet's, then the theme's. Attributes are fields with types (colour, line width, dash, fill, text size, hidden), and not names with values, so that a mistake is found and a property panel knows what to offer.

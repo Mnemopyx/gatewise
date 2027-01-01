@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Parts that do nothing but join nets.
+//! Parts that have no function of their own: what there is to them is in
+//! their pins.
 
 const root = @import("root.zig");
 
@@ -8,6 +9,11 @@ pub const link: root.Type = .{ .name = "link", .pins = &link_pins, .body = .pass
 
 /// A shunt in a 16-pin DIP: each A to the B across from it.
 pub const shunt: root.Type = .{ .name = "shunt8", .pins = &shunt_pins, .body = .passive };
+
+/// Holds its net at the level it had last, when nothing drives it.
+pub const keeper: root.Type = .{ .name = "keeper", .pins = &.{
+    .{ .id = 1, .names = &.{"A"}, .number = 1, .role = .passive, .pull = .hold },
+}, .body = .passive };
 
 const link_pins = [_]root.Pin{
     .{ .id = 1, .names = &.{"A"}, .number = 1, .role = .passive, .conductor = 1 },
