@@ -107,9 +107,14 @@ Proposed: each kind of node is a module of its own, put in place between quanta.
 
 Proposed: the queue names each changed output once, with a count, and the UI reads the newest state. The app is Zig, in Wasm like the simulation, and the two share memory or pass the queue between them.
 
+**Decided (2027-01-01).** The interface library is our own, its elements reactive and not redrawn each frame as an immediate-mode library's are. It is to be brought to Graven afterwards, in place of DVUI.
+
+Proposed: what changes many times a second in great number (wires lit, waveforms) is data the GPU draws from, not an element each.
+
 ## Open
 
-- What the app's interface is made with: a library (Graven's is DVUI) or its own. What it owes to text input, the clipboard and screen readers, which HTML gives and a canvas does not.
+- Where the interface library lives and under which licence, as Graven is to use it too; and how it draws natively.
+- How it does text input, the clipboard and screen readers, which HTML gives and a canvas does not.
 - The netlist's final form, and how it says blocks and mappings.
 - Whether swallowing short pulses is a modifier, as above, or part of the base.
 - Whether a wire starts unknown, or from the seed.
