@@ -11,5 +11,5 @@
             .hash = "gom4z-0.1.0-EMBLUYDwDgDeoQC4mftQQUhgS8M19mxAqvNU2Iqz2psC",
         },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "app", "docs", "LICENSE", "README.md" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "app", "bench", "scripts", "docs", "LICENSE", "README.md" },
 }

@@ -6,7 +6,7 @@ It runs in a browser, as Wasm; a native program comes second.
 
 It is not a teaching tool, and not for FPGAs or ASICs.
 
-**Status:** early. It reads netlists ([docs/netlist.md](docs/netlist.md)); there is no simulator yet. The design, with what is decided and what is open, is in [docs/design.md](docs/design.md).
+**Status:** early. It reads netlists ([docs/netlist.md](docs/netlist.md)) and simulates gates, latches and flip-flops put together in Zig; a netlist cannot be simulated yet. The design, with what is decided and what is open, is in [docs/design.md](docs/design.md).
 
 ## Building
 

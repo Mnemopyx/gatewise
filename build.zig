@@ -12,10 +12,12 @@ pub fn build(b: *std.Build) void {
 
     const native = modules(b, target, optimize);
     b.modules.put(b.graph.arena, "netlist", native.netlist) catch @panic("OOM");
+    b.modules.put(b.graph.arena, "sim", native.sim) catch @panic("OOM");
     b.modules.put(b.graph.arena, "gatewise", native.gatewise) catch @panic("OOM");
 
     const test_step = b.step("test", "Run the tests, and see that the browser's build works");
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .filters = filters, .root_module = native.netlist })).step);
+    for ([_]*std.Build.Module{ native.netlist, native.sim }) |m|
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .filters = filters, .root_module = m })).step);
 
     // The browser comes first: what a page loads is always built.
     const browser = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
@@ -29,11 +31,44 @@ pub fn build(b: *std.Build) void {
     web.rdynamic = true;
     b.installArtifact(web);
     test_step.dependOn(&web.step);
+
+    // Against GHDL, and for speed: on their own, not with the tests.
+    const ghdl = b.addExecutable(.{ .name = "ghdl", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/ghdl.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "sim", .module = native.sim }},
+    }) });
+    const check = b.addSystemCommand(&.{"scripts/ghdl-check.sh"});
+    check.addArtifactArg(ghdl);
+    check.addPassthruArgs();
+    b.step("ghdl-check", "Random circuits in GHDL and here: [circuits] [first seed]").dependOn(&check.step);
+
+    const bench_step = b.step("bench", "How fast the simulation is; installs bench.wasm, the same for a page");
+    const fast: std.lang.Optimize = .fast;
+    const bench = b.addExecutable(.{ .name = "bench", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/sim.zig"),
+        .target = target,
+        .optimize = fast,
+        .imports = &.{.{ .name = "sim", .module = modules(b, target, fast).sim }},
+    }) });
+    bench_step.dependOn(&b.addRunArtifact(bench).step);
+    const web_bench = b.addExecutable(.{ .name = "bench", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/rings.zig"),
+        .target = browser,
+        .optimize = fast,
+        .imports = &.{.{ .name = "sim", .module = modules(b, browser, fast).sim }},
+    }) });
+    web_bench.entry = .disabled;
+    web_bench.rdynamic = true;
+    bench_step.dependOn(&b.addInstallArtifact(web_bench, .{}).step);
+    // So that the simulation is known to build for the browser.
+    test_step.dependOn(&web_bench.step);
 }
 
-const Modules = struct { netlist: *std.Build.Module, gatewise: *std.Build.Module };
+const Modules = struct { netlist: *std.Build.Module, sim: *std.Build.Module, gatewise: *std.Build.Module };
 
-fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
+fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) Modules {
     const gom = b.dependency("gom4z", .{ .target = target, .optimize = optimize });
     const netlist = b.createModule(.{
         .root_source_file = b.path("src/netlist/root.zig"),
@@ -41,11 +76,19 @@ fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
         .optimize = optimize,
         .imports = &.{.{ .name = "gom4z", .module = gom.module("gom4z") }},
     });
+    const sim = b.createModule(.{
+        .root_source_file = b.path("src/sim/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
     const gatewise = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "netlist", .module = netlist }},
+        .imports = &.{
+            .{ .name = "netlist", .module = netlist },
+            .{ .name = "sim", .module = sim },
+        },
     });
-    return .{ .netlist = netlist, .gatewise = gatewise };
+    return .{ .netlist = netlist, .sim = sim, .gatewise = gatewise };
 }

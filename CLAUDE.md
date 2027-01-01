@@ -15,6 +15,8 @@ Zig 0.17.0.
 ```sh
 zig build test                        # all tests
 zig build test -Dtest-filter=latch    # the tests about what changed
+zig build ghdl-check -- 400           # random circuits against GHDL (apt install ghdl), after a change to src/sim
+zig build bench                       # how fast the simulation is
 ```
 
 Behind a proxy Zig cannot fetch: with Graven checked out beside, `python3 ../graven/scripts/zig-prefetch.py --root .` caches the packages.

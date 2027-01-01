@@ -4,3 +4,4 @@
 //! library of its own; this one is all of them.
 
 pub const netlist = @import("netlist");
+pub const sim = @import("sim");

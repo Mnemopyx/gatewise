@@ -1,6 +1,6 @@
 # Gatewise: design
 
-Built so far: the netlist reader. **Decided** marks what Mnemopyx has settled, with the date; the rest is proposed.
+Built so far: the netlist reader (`src/netlist`) and the ideal simulation of gates, latches and flip-flops (`src/sim`), not yet joined. **Decided** marks what Mnemopyx has settled, with the date; the rest is proposed.
 
 ## Purpose
 
@@ -45,6 +45,8 @@ So the order of work within a stage cannot change the result, and feedback needs
 Proposed:
 
 - Parts give delays in real units. They become quanta when a simulation is built, and the quantum appears nowhere else. A delay under one quantum, and a clock period that is not a whole number of them, are reported.
+- An output has a delay for going high and one for going low. What it sends later holds: anything it had due at that quantum or after is cancelled. So a pulse goes through however short it is, unless its edges change places on the way. This is VHDL's transport delay, and random circuits are checked against GHDL.
+- A wire's delay is its own, for each input it goes to.
 - A node waiting at a sampling point keeps no stack: only which point, and its own fields.
 - Nodes waiting at the same point are run together, from one list for each.
 
@@ -94,6 +96,10 @@ Proposed: the mapping is a part of the design of its own, beside the gates and t
 Spare gates are shared across a board, so the fewest chips for each block need not be the fewest for all. A search keeps several candidates for each block and packs what is left over together.
 
 An agent may choose and simulate mappings over MCP. Whether one matches is for Gatewise to say, not the agent.
+
+## Speed
+
+Rings of inverters with delays of 5 to 15 ns at 1 ps, one thread, 2027-01-01: 65 to 140 ns for each change of an output, from 100 nodes to a million (`zig build bench`), and about the same in Chromium. That is some 14 million changes a second at up to 10,000 nodes. A computer of a thousand changes in each cycle of a 1 MHz clock would run about 70 times slower than the real one.
 
 ## Changing a simulation that runs
 
