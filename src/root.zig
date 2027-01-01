@@ -7,3 +7,6 @@ pub const netlist = @import("netlist");
 pub const sim = @import("sim");
 pub const parts = @import("parts");
 pub const logic = @import("logic");
+pub const font = @import("font");
+pub const draw = @import("draw");
+pub const wave = @import("wave");

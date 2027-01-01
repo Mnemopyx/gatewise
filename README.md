@@ -6,16 +6,19 @@ It runs in a browser, as Wasm; a native program comes second.
 
 It is not a teaching tool, and not for FPGAs or ASICs.
 
-**Status:** early. It reads netlists ([docs/netlist.md](docs/netlist.md)) and simulates those of logical gates, latches, flip-flops and tri-state buffers, and of three chips: 74HC138, 74HC161 and 74HC574. More chips, their electrical side and a display are still to come. The design, with what is decided and what is open, is in [docs/design.md](docs/design.md).
+**Status:** early. It reads netlists ([docs/netlist.md](docs/netlist.md)) and simulates those of logical gates, latches, flip-flops and tri-state buffers, and of three chips: 74HC138, 74HC161 and 74HC574. A first view shows waveforms of a small computer. More chips, their electrical side and drawing a design are still to come. The design, with what is decided and what is open, is in [docs/design.md](docs/design.md).
 
 ## Building
 
 Zig 0.17.0.
 
 ```sh
-zig build test    # the tests, and that it builds for the browser
+zig build test                 # the tests, and that it builds for the browser
+zig build -Doptimize=small     # zig-out/gatewise.html: the waveforms, in one page to open
 ```
+
+The page needs a browser with WebGPU.
 
 ## Licence
 
-AGPL-3.0-or-later ([LICENSE](LICENSE)).
+AGPL-3.0-or-later ([LICENSE](LICENSE)). The font in `src/font` is Inter, under the SIL Open Font License ([its licence](src/font/inter-licence.txt)). HarfBuzz, which the build fetches, has a licence like MIT's.

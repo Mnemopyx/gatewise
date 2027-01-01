@@ -10,7 +10,11 @@ const gpa = std.heap.wasm_allocator;
 /// A byte more than the text, as no bytes at all have no address.
 var held: []u8 = &.{};
 var netlist: ?gatewise.netlist.Netlist = null;
-var design: ?gatewise.logic.Design = null;
+pub var design: ?gatewise.logic.Design = null;
+
+comptime {
+    _ = @import("view.zig");
+}
 var told: std.Io.Writer.Allocating = .init(gpa);
 
 /// Room for the next text; 0 where there is none. The netlist read before
@@ -21,6 +25,15 @@ export fn room(len: usize) ?[*]u8 {
     held = &.{};
     held = gpa.alloc(u8, len +| 1) catch return null;
     return held.ptr;
+}
+
+/// Where the page writes a short text it passes on.
+var short: [4096]u8 = undefined;
+export fn shortRoom() [*]u8 {
+    return &short;
+}
+export fn shortRoomLen() usize {
+    return short.len;
 }
 
 /// Reads the text in the room as a netlist: how many problems it has, or -1

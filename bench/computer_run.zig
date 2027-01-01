@@ -29,7 +29,7 @@ pub const Run = struct {
         const out = try r.netlist.arena.allocator().alloc([8]u32, copies);
         for (out, 0..) |*bits, c| for (bits, 0..) |*b, i| {
             var name: [32]u8 = undefined;
-            b.* = d.find(std.fmt.bufPrint(&name, "C{d}_OUT{d}", .{ c, i }) catch unreachable).?;
+            b.* = d.find((if (copies == 1) std.fmt.bufPrint(&name, "OUT{d}", .{i}) else std.fmt.bufPrint(&name, "C{d}_OUT{d}", .{ c, i })) catch unreachable).?;
         };
         r.out = out;
         const clr = d.find("CLR").?;
@@ -60,9 +60,9 @@ pub const Run = struct {
 };
 
 test "the computer computes, of chips and of gates" {
-    for ([_]computer.Level{ .chips, .gates }) |level| {
+    for ([_]computer.Level{ .chips, .gates }, [_]u32{ 1, 2 }) |level, copies| {
         var r: Run = undefined;
-        try r.init(std.testing.allocator, level, 2);
+        try r.init(std.testing.allocator, level, copies);
         defer r.deinit();
         // Past where the sum no longer fits in eight bits.
         for (1..90) |passes| {

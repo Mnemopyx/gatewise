@@ -70,9 +70,9 @@ const Gate = enum {
 };
 
 /// `copies` of it beside each other, for a larger design; each net's name
-/// begins with the number of its copy.
+/// then begins with the number of its copy.
 pub fn write(out: *Writer, level: Level, copies: u32) Error!void {
-    var m: Maker = .{ .out = out, .level = level };
+    var m: Maker = .{ .out = out, .level = level, .copies = copies };
     defer m.arena.deinit();
     try out.writeAll("quantum 1ps\nsupply VCC 5V\nsupply GND 0V\n");
     for (0..copies) |i| {
@@ -86,6 +86,9 @@ pub fn write(out: *Writer, level: Level, copies: u32) Error!void {
 pub const clear_time = 200_000;
 pub const pass_time = 16 * 1_000_000;
 
+/// What is worth seeing of it, in the order of a step.
+pub const shown = "CLR CLK PC FROM TO TON BUS A B SUM OUT PASS";
+
 /// What OUT shows once so many passes are over.
 pub fn result(passes: u64) u8 {
     return @truncate(3 * (passes - 1) + 5);
@@ -96,6 +99,7 @@ pub fn result(passes: u64) u8 {
 const Maker = struct {
     out: *Writer,
     level: Level,
+    copies: u32,
     copy: u32 = 0,
     gates: u32 = 0,
     chips: u32 = 0,
@@ -129,7 +133,7 @@ const Maker = struct {
         const shared = for ([_][]const u8{ "VCC", "GND", "CLR" }) |x| {
             if (std.mem.eql(u8, x, net)) break true;
         } else false;
-        const full = if (shared) net else m.name("C{d}_{s}", .{ m.copy, net });
+        const full = if (shared or m.copies == 1) net else m.name("C{d}_{s}", .{ m.copy, net });
         m.pins.append(m.a(), .{ .net = full, .pin = m.name("{s}.{s}", .{ part, p }) }) catch @panic("OOM");
     }
 

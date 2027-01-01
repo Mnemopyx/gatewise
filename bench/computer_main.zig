@@ -40,7 +40,7 @@ pub fn main(init: std.process.Init) !void {
             const watched = what == .watched;
             var s: std.Io.Writer.Allocating = .init(init.arena.allocator());
             try s.writer.print(" wait for 1 ps; CLR <= '0'; wait for {d} ps; CLR <= '1'; wait for {d} ps;\n", .{ computer.clear_time - 1, until - 1 - computer.clear_time });
-            if (!watched) for (0..8) |i| try s.writer.print(" report \"OUT{d} \" & std_ulogic'image(C0_OUT{d});\n", .{ i, i });
+            if (!watched) for (0..8) |i| try s.writer.print(" report \"OUT{d} \" & std_ulogic'image({s}OUT{d});\n", .{ i, if (copies == 1) "" else "C0_", i });
             // The clock would go on for ever.
             try s.writer.writeAll(" std.env.finish;\n");
             try vhdl.write(init.gpa, &r.netlist, "computer", s.written(), watched, out);

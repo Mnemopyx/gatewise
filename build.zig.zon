@@ -10,6 +10,11 @@
             .url = "git+https://github.com/Mnemopyx/gom4z#6f88256f6c0055892e31697665b6b363cc3102b2",
             .hash = "gom4z-0.1.0-EMBLUYDwDgDeoQC4mftQQUhgS8M19mxAqvNU2Iqz2psC",
         },
+        // HarfBuzz 15.1.0 (MIT): text. The commit Graven pins.
+        .harfbuzz = .{
+            .url = "git+https://github.com/harfbuzz/harfbuzz#3df40d9b98d6b32f0e4288d4ecfbb158ddb3a372",
+            .hash = "N-V-__8AABCJSwZ_b-_pzs_bdrf6CKkC58JNxsp0b1FfvNqV",
+        },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "app", "bench", "scripts", "docs", "LICENSE", "README.md" },
 }

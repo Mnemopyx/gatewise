@@ -316,7 +316,17 @@ Proposed:
 - What is in view is looked up by place when the view moves or the design is edited, not when an output changes. A net is where its wires are, so one that crosses the view counts although its parts are outside.
 - A drawn output is read straight from the simulation, in its newest state. Each also counts its changes, so that a pulse shorter than a frame still shows. The count is only good while the output is marked: unseen, its changes may not have been computed. What comes into view is called for, and does not show as changed for what it did before.
 - Both draw through one list of drawing commands.
-- Text is shaped by HarfBuzz, as in Graven, and glyphs are drawn from their outlines on the GPU, as Graven's distance fields are (`lib/geom/msdf.zig`). Lines, carets and editing are the library's own.
+- Lines of text, carets and editing are the interface library's own.
+
+**Decided (2027-01-01).** HarfBuzz for text, and waveforms as the first view.
+
+Built so far:
+
+- `src/font` is a thin layer over HarfBuzz: it shapes a run of text, and encodes outlines for the GPU (`hb-gpu`, new in HarfBuzz 14). Its shader works out from the curves how much of each pixel a glyph covers, so text is sharp at any size, and there are no pictures of glyphs to keep. What HarfBuzz asks of a C library is in `src/font/libc.zig`, so that the Wasm imports nothing.
+- `src/draw` is the one list of drawing commands: rectangles and glyphs in order, drawn in one call.
+- `src/wave` records the outputs on show, a quantum at a time, and draws them. Changes too close to be told apart are one solid piece, so that a pulse of a picosecond shows however far one is zoomed out, and a frame costs by its pixels and not by the changes in it: 0.4 to 1.1 ms of Wasm for twelve rows in 2,400 by 1,000 pixels, from 8 us to 20 ms in view.
+- `app/view.zig` simulates as far as the view looks, a little between frames: 20 ms of the computer in a quarter of a second. At that it stops, as every change is kept.
+- `app/page.js` has the canvas, the GPU, the pointer and the clock, and decides nothing.
 
 Libraries for text, built for Wasm and tried in Node (2027-01-01), Liberation Sans:
 
