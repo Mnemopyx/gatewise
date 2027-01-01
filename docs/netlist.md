@@ -95,7 +95,7 @@ net C N3.Y N1.A
 | `74x161`, `74HC161` | `CLR` `CLK` `A` `B` `C` `D` `ENP` `GND` `LOAD` `ENT` `QD` `QC` `QB` `QA` `RCO` `VCC` |
 | `74x574`, `74HC574` | `OE` `1D` … `8D` `GND` `CLK` `8Q` … `1Q` `VCC` |
 
-These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so does the number. Inputs that act when low have no mark: `CLR`, `LOAD`, `OE`, `G2A`, `G2B`.
+These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so does the number. Names have no mark for what acts when low: `CLR`, `LOAD`, `OE`, `G2A`, `G2B`, and the outputs of the 138. Diagrams are to show it.
 
 `74x161` is the counter in no logic family yet, and `74HC161` the same in one. Without a family all its delays are that of the design, or its own `delay=`. In a family they are the typical ones of its data sheet, at 4.5 V, 25 °C and 50 pF, and it has no properties. A chip's `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
 

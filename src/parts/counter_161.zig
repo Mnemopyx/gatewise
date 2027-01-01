@@ -18,15 +18,15 @@ pub const any: root.Type = .{
 pub const hc = any.in("74HC161", &.{ 25, 21, 24, 22, 17 });
 
 const pins = [_]root.Pin{
-    .{ .id = 1, .names = &.{ "CLR", "MR" }, .number = 1, .role = .in },
-    .{ .id = 2, .names = &.{ "CLK", "CP" }, .number = 2, .role = .in },
+    .{ .id = 1, .names = &.{ "CLR", "MR" }, .number = 1, .role = .in, .tags = .{ .active_low = true } },
+    .{ .id = 2, .names = &.{ "CLK", "CP" }, .number = 2, .role = .in, .tags = .{ .clock = true } },
     .{ .id = 3, .names = &.{ "A", "D0" }, .number = 3, .role = .in },
     .{ .id = 4, .names = &.{ "B", "D1" }, .number = 4, .role = .in },
     .{ .id = 5, .names = &.{ "C", "D2" }, .number = 5, .role = .in },
     .{ .id = 6, .names = &.{ "D", "D3" }, .number = 6, .role = .in },
     .{ .id = 7, .names = &.{ "ENP", "CEP" }, .number = 7, .role = .in },
     .{ .id = 15, .names = &.{"GND"}, .number = 8, .role = .gnd },
-    .{ .id = 8, .names = &.{ "LOAD", "PE" }, .number = 9, .role = .in },
+    .{ .id = 8, .names = &.{ "LOAD", "PE" }, .number = 9, .role = .in, .tags = .{ .active_low = true } },
     .{ .id = 9, .names = &.{ "ENT", "CET" }, .number = 10, .role = .in },
     .{ .id = 13, .names = &.{ "QD", "Q3" }, .number = 11, .role = .out },
     .{ .id = 12, .names = &.{ "QC", "Q2" }, .number = 12, .role = .out },

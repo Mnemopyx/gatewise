@@ -76,6 +76,24 @@ pub const Pin = struct {
     /// Of a pin that passes: all with the same number, not 0, are one piece
     /// of metal, and the nets on them one net.
     conductor: u8 = 0,
+    tags: Tags = .{},
+
+    /// What a diagram is to show at the pin. It changes nothing in a
+    /// simulation: the part itself does as its tags say.
+    pub const Tags = packed struct {
+        /// It is the edge that counts: the one up, or with `active_low` the
+        /// one down.
+        clock: bool = false,
+        /// Does what its name says when low.
+        active_low: bool = false,
+        /// An input with one threshold for going up and a lower one for down.
+        schmitt: bool = false,
+        /// An output that can let go of its net.
+        three_state: bool = false,
+        /// An output that drives low or lets go, and never drives high: open
+        /// collector or open drain.
+        open_drain: bool = false,
+    };
 
     /// `pass` neither drives nor reads. Any type may have such pins.
     pub const Role = enum { in, out, vcc, gnd, pass };

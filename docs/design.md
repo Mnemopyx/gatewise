@@ -197,6 +197,12 @@ Built in `src/design`: the classes, a document of them changed in transactions, 
 - **A pin may pass** (**decided 2027-01-01**): passive, it joins the net on it to those on the other pins of its conductor. It is a role of a pin like input and output, so that any type may have some, and not a kind of part.
   - *The nets remain two in the design,* each with its name, its lines and its look, and are one in the simulation: a single output, with the drivers, pulls and supply of all. It cannot be a gate without a delay, as nothing acts within its own quantum, and has no direction.
   - *Later:* with voltages it may have a resistance, and with wire lengths it adds its own. A switch that opens, or a gate that passes both ways while enabled, such as a 74CBT, is not passive: what it joins changes while time runs.
+- **A pin has tags** (**decided 2027-01-01**) for what a diagram is worth showing at it: clock, active low, Schmitt input, three-state, open drain. They stand in the definition and are inherited with the pin.
+  - *They change nothing in a simulation.* The part itself does as they say, and the tests see to that where it can be seen from outside.
+  - *How each is drawn* is the diagram's: the usual wedge for a clock, a circle or a bar over the name for active low, circle and wedge for a falling edge, the hysteresis loop for a Schmitt input, the triangle for three-state.
+  - *The circle of a nand is no tag.* It belongs to the shape of the gate, as `Y` is one pin that all gates share.
+  - *Open:* a 74x14 is a 74x04 with Schmitt inputs, so a type may have to add a tag to a pin that it inherits.
+  - *Proposed for blocks:* the designer tags their pins.
 - **Looks are attached, and not part of what they are attached to.** `Shown` refers to the element; the element does not know of it, and the reverse index finds all there are. So an element may be drawn on several sheets or on none, a design read from a netlist has no looks until it is drawn, and a change of looks alone never touches the simulation.
 - **A chip may have several places on one sheet,** as the four gates of a 74HC00 are drawn apart. A net has no one place, but lines and labels.
 - **An attribute left out** is looked for in the style it is based on, then the sheet's, then the theme's. Attributes are fields with types (colour, line width, dash, fill, text size, hidden), and not names with values, so that a mistake is found and a property panel knows what to offer.

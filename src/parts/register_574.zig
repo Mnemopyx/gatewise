@@ -18,7 +18,7 @@ pub const any: root.Type = .{
 pub const hc = any.in("74HC574", &.{ 28, 26, 24 });
 
 const pins = [_]root.Pin{
-    .{ .id = 1, .names = &.{"OE"}, .number = 1, .role = .in },
+    .{ .id = 1, .names = &.{"OE"}, .number = 1, .role = .in, .tags = .{ .active_low = true } },
     .{ .id = 2, .names = &.{ "1D", "D0" }, .number = 2, .role = .in },
     .{ .id = 3, .names = &.{ "2D", "D1" }, .number = 3, .role = .in },
     .{ .id = 4, .names = &.{ "3D", "D2" }, .number = 4, .role = .in },
@@ -28,15 +28,15 @@ const pins = [_]root.Pin{
     .{ .id = 8, .names = &.{ "7D", "D6" }, .number = 8, .role = .in },
     .{ .id = 9, .names = &.{ "8D", "D7" }, .number = 9, .role = .in },
     .{ .id = 19, .names = &.{"GND"}, .number = 10, .role = .gnd },
-    .{ .id = 10, .names = &.{ "CLK", "CP" }, .number = 11, .role = .in },
-    .{ .id = 18, .names = &.{ "8Q", "Q7" }, .number = 12, .role = .out },
-    .{ .id = 17, .names = &.{ "7Q", "Q6" }, .number = 13, .role = .out },
-    .{ .id = 16, .names = &.{ "6Q", "Q5" }, .number = 14, .role = .out },
-    .{ .id = 15, .names = &.{ "5Q", "Q4" }, .number = 15, .role = .out },
-    .{ .id = 14, .names = &.{ "4Q", "Q3" }, .number = 16, .role = .out },
-    .{ .id = 13, .names = &.{ "3Q", "Q2" }, .number = 17, .role = .out },
-    .{ .id = 12, .names = &.{ "2Q", "Q1" }, .number = 18, .role = .out },
-    .{ .id = 11, .names = &.{ "1Q", "Q0" }, .number = 19, .role = .out },
+    .{ .id = 10, .names = &.{ "CLK", "CP" }, .number = 11, .role = .in, .tags = .{ .clock = true } },
+    .{ .id = 18, .names = &.{ "8Q", "Q7" }, .number = 12, .role = .out, .tags = .{ .three_state = true } },
+    .{ .id = 17, .names = &.{ "7Q", "Q6" }, .number = 13, .role = .out, .tags = .{ .three_state = true } },
+    .{ .id = 16, .names = &.{ "6Q", "Q5" }, .number = 14, .role = .out, .tags = .{ .three_state = true } },
+    .{ .id = 15, .names = &.{ "5Q", "Q4" }, .number = 15, .role = .out, .tags = .{ .three_state = true } },
+    .{ .id = 14, .names = &.{ "4Q", "Q3" }, .number = 16, .role = .out, .tags = .{ .three_state = true } },
+    .{ .id = 13, .names = &.{ "3Q", "Q2" }, .number = 17, .role = .out, .tags = .{ .three_state = true } },
+    .{ .id = 12, .names = &.{ "2Q", "Q1" }, .number = 18, .role = .out, .tags = .{ .three_state = true } },
+    .{ .id = 11, .names = &.{ "1Q", "Q0" }, .number = 19, .role = .out, .tags = .{ .three_state = true } },
     .{ .id = 20, .names = &.{"VCC"}, .number = 20, .role = .vcc },
 };
 

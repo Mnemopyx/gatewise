@@ -51,6 +51,15 @@ const Bench = struct {
         try b.sim.run(b.sim.now() + 1);
     }
 
+    /// By index in the type's pins; the others are `.low`.
+    fn outputs(b: *const Bench) [20]Level {
+        var all: [20]Level = @splat(.low);
+        for (b.type.pins, all[0..b.type.pins.len], b.at[0..b.type.pins.len]) |p, *l, at| {
+            if (p.role == .out) l.* = b.sim.levelOf(at.?);
+        }
+        return all;
+    }
+
     fn settled(b: *Bench, pin: []const u8) !Level {
         try b.sim.run(b.sim.now() + 100);
         return b.sim.levelOf(b.at[b.type.find(pin).?].?);
@@ -102,6 +111,48 @@ test "a pin that passes goes to another, and no other kind does" {
         } else return error.LeadsNowhere;
         if (t.pins.len == 16) try expectEqual(17, p.number + other.number);
     };
+}
+
+test "tags are of the pins they can be of" {
+    for (root.all) |*t| for (t.pins) |p| {
+        if (p.tags.clock or p.tags.schmitt) try expectEqual(.in, p.role);
+        if (p.tags.three_state or p.tags.open_drain) try expectEqual(.out, p.role);
+        if (p.tags.active_low) try std.testing.expect(p.role == .in or p.role == .out);
+    };
+}
+
+test "chips do as the tags of their pins say" {
+    var prng: std.Random.DefaultPrng = .init(1);
+    const r = prng.random();
+    for (root.all) |*t| {
+        if (t.prototype == null) continue;
+        var b: Bench = try .init(t.name);
+        defer b.sim.deinit();
+        var at: [20]Level = @splat(.low);
+        for (t.pins) |p| if (p.role == .in) try b.put(p.names[0], .low);
+        var let_go: [20]bool = @splat(false);
+        var clocked = false;
+        for (0..2000) |_| {
+            const i = r.uintLessThan(usize, t.pins.len);
+            const p = t.pins[i];
+            if (p.role != .in) continue;
+            try b.sim.run(b.sim.now() + 100);
+            const before = b.outputs();
+            at[i] = at[i].not();
+            try b.put(p.names[0], at[i]);
+            try b.sim.run(b.sim.now() + 100);
+            const after = b.outputs();
+            const same = std.mem.eql(Level, &before, &after);
+            const counts: Level = .of(!p.tags.active_low);
+            if (p.tags.clock and at[i] != counts) try std.testing.expect(same);
+            if (p.tags.clock and !same) clocked = true;
+            for (after, &let_go) |l, *x| x.* = x.* or l == .none;
+        }
+        for (t.pins, let_go[0..t.pins.len]) |p, x| {
+            if (p.tags.clock) try std.testing.expect(clocked);
+            if (p.role == .out) try expectEqual(p.tags.three_state or p.tags.open_drain, x);
+        }
+    }
 }
 
 test "138: every row of its table" {

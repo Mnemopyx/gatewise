@@ -28,7 +28,7 @@ pub const all: []const Type = &([_]Type{
     .{ .name = "inverter", .pins = shared[0..2], .body = .{ .gate = kinds.inverter } },
     .{ .name = "buffer", .pins = shared[0..2], .body = .{ .gate = kinds.buffer } },
     .{ .name = "tristate", .pins = &.{
-        .{ .id = 1, .names = &.{"Y"}, .role = .out },
+        .{ .id = 1, .names = &.{"Y"}, .role = .out, .tags = .{ .three_state = true } },
         .{ .id = 2, .names = &.{"A"}, .role = .in },
         .{ .id = 3, .names = &.{"EN"}, .role = .in },
     }, .body = .{ .gate = kinds.tristate } },
@@ -40,7 +40,7 @@ pub const all: []const Type = &([_]Type{
     .{ .name = "flipflop", .pins = &.{
         .{ .id = 1, .names = &.{"Q"}, .role = .out },
         .{ .id = 2, .names = &.{"D"}, .role = .in },
-        .{ .id = 3, .names = &.{"CP"}, .role = .in },
+        .{ .id = 3, .names = &.{"CP"}, .role = .in, .tags = .{ .clock = true } },
     }, .body = .{ .gate = kinds.flip_flop } },
 } ++ with_inputs);
 
