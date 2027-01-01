@@ -183,7 +183,8 @@ pub const Sim = struct {
         return s.outputs[s.nodes[@backingInt(node)].first_output + n].driven;
     }
 
-    /// What the node keeps from one waking to the next: 0 at first.
+    /// What the node keeps from one waking to the next: at first, what
+    /// `Builder.setState` gave it, or 0.
     pub fn state(s: *Sim, node: NodeId, comptime n: usize) *[n]u32 {
         return s.states[s.nodes[@backingInt(node)].first_state..][0..n];
     }
@@ -191,15 +192,23 @@ pub const Sim = struct {
     /// Sends a level from the node's output number `n`, after the output's
     /// own delay: the shorter of its two for an unknown level, and to let go.
     pub fn drive(s: *Sim, node: NodeId, n: u32, level: Level) void {
-        const o = s.nodes[@backingInt(node)].first_output + n;
-        const out = &s.outputs[o];
-        // The same again could only come later than it does already.
-        if (out.driven == level) return;
-        s.send(o, level, s.queue.now + switch (level) {
+        const out = &s.outputs[s.nodes[@backingInt(node)].first_output + n];
+        s.driveAfter(node, n, level, switch (level) {
             .high => out.rise,
             .low => out.fall,
             .unknown, .none => @min(out.rise, out.fall),
         });
+    }
+
+    /// The same with another delay than the output's own, for what reaches
+    /// it from some inputs sooner than from others. Not 0.
+    pub inline fn driveAfter(s: *Sim, node: NodeId, n: u32, level: Level, delay: u32) void {
+        const o = s.nodes[@backingInt(node)].first_output + n;
+        const out = &s.outputs[o];
+        const when = s.queue.now + delay;
+        // The same again matters only if it comes sooner.
+        if (out.driven == level and (out.last == none or s.queue.events.items[out.last].when <= when)) return;
+        s.send(o, level, when);
     }
 
     // ------------------------------------------------- from outside a run

@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! 574: eight flip-flops with one clock, and outputs that let go together.
+
+const sim = @import("sim");
+const root = @import("root.zig");
+const Sim = sim.Sim;
+const Pins = sim.Pins;
+const Level = sim.Level;
+
+/// SN74HC574, TI SCLS148H, 5.6, with 50 pF.
+pub const hc: root.Type = .{
+    .name = "74HC574",
+    .pins = &pins,
+    .body = .{
+        .chip = .{
+            // CLK to Q, OE to driven, OE to let go.
+            .delays = &.{ 28, 26, 24 },
+            .build = build,
+        },
+    },
+};
+
+const pins = [_]root.Pin{
+    .{ .names = &.{"OE"}, .number = 1, .role = .in },
+    .{ .names = &.{ "1D", "D0" }, .number = 2, .role = .in },
+    .{ .names = &.{ "2D", "D1" }, .number = 3, .role = .in },
+    .{ .names = &.{ "3D", "D2" }, .number = 4, .role = .in },
+    .{ .names = &.{ "4D", "D3" }, .number = 5, .role = .in },
+    .{ .names = &.{ "5D", "D4" }, .number = 6, .role = .in },
+    .{ .names = &.{ "6D", "D5" }, .number = 7, .role = .in },
+    .{ .names = &.{ "7D", "D6" }, .number = 8, .role = .in },
+    .{ .names = &.{ "8D", "D7" }, .number = 9, .role = .in },
+    .{ .names = &.{"GND"}, .number = 10, .role = .gnd },
+    .{ .names = &.{ "CLK", "CP" }, .number = 11, .role = .in },
+    .{ .names = &.{ "8Q", "Q7" }, .number = 12, .role = .out },
+    .{ .names = &.{ "7Q", "Q6" }, .number = 13, .role = .out },
+    .{ .names = &.{ "6Q", "Q5" }, .number = 14, .role = .out },
+    .{ .names = &.{ "5Q", "Q4" }, .number = 15, .role = .out },
+    .{ .names = &.{ "4Q", "Q3" }, .number = 16, .role = .out },
+    .{ .names = &.{ "3Q", "Q2" }, .number = 17, .role = .out },
+    .{ .names = &.{ "2Q", "Q1" }, .number = 18, .role = .out },
+    .{ .names = &.{ "1Q", "Q0" }, .number = 19, .role = .out },
+    .{ .names = &.{"VCC"}, .number = 20, .role = .vcc },
+};
+
+fn build(b: *sim.Builder, delays: []const u32, in: []root.Behind, out: []sim.Output) sim.Builder.Error!void {
+    const node = try b.add(kind, .same(delays[0]));
+    // No bit is known.
+    b.setState(node, &.{ 0, 0xff, delays[1], delays[2] });
+    in[0] = .{ node.in(oe), null };
+    for (in[1..10], 0..) |*x, i| x.* = .{ node.in(@intCast(i)), null };
+    for (out, 0..) |*x, i| x.* = node.out(@intCast(7 - i));
+}
+
+const clk = 8;
+const oe = 9;
+
+/// Inputs 1D to 8D, CLK, OE; outputs 1Q to 8Q. Keeps the bits, as `Pins`
+/// has them, and how long OE takes to have the outputs drive and let go.
+const kind: sim.Kind = .{
+    .inputs = 10,
+    .outputs = 8,
+    .state = 4,
+    .wake = .{ .rise = 1 << clk | 1 << oe, .fall = 1 << oe },
+    .program = run,
+};
+
+fn run(s: *Sim, nodes: []const sim.NodeId) void {
+    for (nodes) |node| {
+        const p = s.sample(node);
+        const keeps = s.state(node, 4);
+        const high = &keeps[0];
+        const unknown = &keeps[1];
+        const disabled = p.level(oe);
+        // Nothing woke it: time begins.
+        if (p.edge(oe) != .low or p.edges == 0) for (0..8) |i| {
+            const was: Pins = .{ .high = high.*, .unknown = unknown.* };
+            s.driveAfter(node, @intCast(i), shown(was, disabled, i), switch (disabled) {
+                .low => keeps[2],
+                .high => keeps[3],
+                .unknown, .none => @min(keeps[2], keeps[3]),
+            });
+        };
+        const edge = p.edge(clk);
+        if (edge == .low) continue;
+        // After what may have been an edge, a bit is known only if it is
+        // the same either way.
+        const either = if (edge == .high) 0 else unknown.* | (high.* ^ p.high);
+        unknown.* = (p.unknown | either) & 0xff;
+        high.* = p.high & ~unknown.* & 0xff;
+        if (disabled != .low) continue;
+        for (0..8) |i| s.drive(node, @intCast(i), shown(.{ .high = high.*, .unknown = unknown.* }, .low, i));
+    }
+}
+
+fn shown(q: Pins, disabled: Level, i: usize) Level {
+    return switch (disabled) {
+        .high => .none,
+        .low => if (q.unknown >> @intCast(i) & 1 == 1) .unknown else .of(q.high >> @intCast(i) & 1 == 1),
+        .unknown, .none => .unknown,
+    };
+}

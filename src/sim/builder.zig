@@ -52,7 +52,7 @@ pub const Builder = struct {
     points: std.ArrayList(Sim.Point) = .empty,
     shared: std.ArrayList(Joint) = .empty,
     drivers: std.ArrayList(u32) = .empty,
-    states: u32 = 0,
+    states: std.ArrayList(u32) = .empty,
 
     const Joint = struct { output: u32, pull: Level, first_driver: u32 };
     const Wire = struct { output: u32, delay: u32, input: u32 };
@@ -72,6 +72,7 @@ pub const Builder = struct {
         b.points.deinit(b.gpa);
         b.shared.deinit(b.gpa);
         b.drivers.deinit(b.gpa);
+        b.states.deinit(b.gpa);
     }
 
     /// A node, its outputs all with the same delays (`setDelays` for
@@ -87,14 +88,19 @@ pub const Builder = struct {
         try b.nodes.append(b.gpa, .{
             .pins = .{},
             .first_output = node.first_output,
-            .first_state = b.states,
+            .first_state = @intCast(b.states.items.len),
             .point = try b.indexOf(.{ .program = kind.program, .wake = kind.wake }),
         });
         for (0..kind.inputs) |i| try b.owners.append(b.gpa, .{ .node = @backingInt(node.id), .pin = @as(pins.Mask, 1) << @intCast(i) });
         try b.wires.appendNTimes(b.gpa, null, kind.inputs);
         try b.outputs.appendNTimes(b.gpa, .{ .rise = delays.rise, .fall = delays.fall, .first_line = 0, .level = .unknown, .driven = .unknown }, kind.outputs);
-        b.states += kind.state;
+        try b.states.appendNTimes(b.gpa, 0, kind.state);
         return node;
+    }
+
+    /// The first words of what the node keeps.
+    pub fn setState(b: *Builder, node: Node, words: []const u32) void {
+        @memcpy(b.states.items[b.nodes.items[@backingInt(node.id)].first_state..][0..words.len], words);
     }
 
     fn indexOf(b: *Builder, point: Sim.Point) Error!u16 {
@@ -193,8 +199,7 @@ pub const Builder = struct {
         }
         try lines.append(a, .{ .output = std.math.maxInt(u32), .delay = 0, .first_target = i });
 
-        const states = try a.alloc(u32, b.states);
-        @memset(states, 0);
+        const states = try a.dupe(u32, b.states.items);
         const woken = try a.alloc(std.ArrayList(sim.NodeId), b.points.items.len);
         @memset(woken, .empty);
         const busy = try a.alloc(u64, b.points.items.len / 64 + 1);

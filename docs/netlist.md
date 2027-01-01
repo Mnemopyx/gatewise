@@ -11,16 +11,21 @@ supply GND 0V
 U1 74HC161
 U2 74HC138
 U3 74HC574
+G1 buffer delay=1ns       # the line A that is late
 R1 4.7k
 
-net CLK in U1.CP
-net A0     U1.Q0 U2.A0
-net SEL    U2.Y3 U3.CP trace=40mm
-net D0     U3.D0 R1.1 c=50pF
-net Q0 out U3.Q0
-net VCC    U1.16 U2.16 U3.20
-           R1.2
-net GND    U1.8 U2.8 U3.10
+net CLR in U1.CLR
+net CLK in U1.CLK
+net QA     U1.QA G1.A
+net A      G1.Y U2.A
+net B      U1.QB U2.B
+net C      U1.QC U2.C
+net SEL    U2.Y5 U3.CLK trace=40mm
+net HIGH   R1.1 U3.1D c=50pF
+net Q  out U3.1Q
+net VCC    U1.16 U1.LOAD U1.ENP U1.ENT U2.16 U2.G1 U3.20 R1.2
+net GND    U1.8 U1.A U1.B U1.C U1.D U2.8 U2.G2A U2.G2B U3.10 U3.OE
+           U3.2D U3.3D U3.4D U3.5D U3.6D U3.7D U3.8D
 ```
 
 | Statement | Says |
@@ -34,17 +39,15 @@ net GND    U1.8 U2.8 U3.10
 
 **Parts.** A part's name has a number in it (`U1`). `R` and a number is a resistor and `C` and a number a capacitor, each followed by its value; all others are followed by their type. Whether there is such a type, and such a pin, is for the library of parts to say, not the reader.
 
-A part that is no resistor or capacitor may have properties: `rise=` and `fall=`, how long its output takes to go high and low; `delay=`, both at once; and `start=0` or `start=1`, the level its output has shown for long when time begins, which is unknown without it.
+A gate may have properties: `rise=` and `fall=`, how long its output takes to go high and low; `delay=`, both at once; and `start=0` or `start=1`, the level its output has shown for long when time begins, which is unknown without it.
 
-**Nets.** A net has one `net` line, so that two nets given the same name by mistake are not joined. A pin is a part and the pin's name or number, `U1.CP` or `U1.2`, and is on one net only. The reader does not know that those two may be the same pin. `in` is driven from outside the design, `out` is read there. `trace=` is the length of the wire, `c=` the capacitance it adds; logical nets use neither. `pull=up` or `pull=down` is its level where nothing drives it, as a resistor to a supply gives it too.
+**Nets.** A net has one `net` line, so that two nets given the same name by mistake are not joined. A pin is a part and the pin's name or number, `U1.CP` or `U1.2`, and is on one net only. The reader does not know that those two may be the same pin; the simulation does, and tells it. `in` is driven from outside the design, `out` is read there. `trace=` is the length of the wire, `c=` the capacitance it adds; logical nets use neither. `pull=up` or `pull=down` is its level where nothing drives it, as a resistor to a supply gives it too.
 
 **Values** are a number and a unit with no space between: `1ps`, `2.5ns`, `40mm`, `5V`. For resistors and capacitors the unit may be left out and its prefix kept: `4.7k`, `100n`. `u` is taken for `µ`.
 
 **Names** are told apart by case. Those of parts and nets have no `.` or `=` in them.
 
 ## Logical gates
-
-These can be simulated. Anything else, such as the chips above, is read but not run yet.
 
 | Type | Pins |
 |---|---|
@@ -72,6 +75,18 @@ net A N1.Y N2.A
 net B N2.Y N3.A
 net C N3.Y N1.A
 ```
+
+## Chips
+
+| Type | Pins, in the order of their numbers |
+|---|---|
+| `74HC138` | `A` `B` `C` `G2A` `G2B` `G1` `Y7` `GND` `Y6` `Y5` `Y4` `Y3` `Y2` `Y1` `Y0` `VCC` |
+| `74HC161` | `CLR` `CLK` `A` `B` `C` `D` `ENP` `GND` `LOAD` `ENT` `QD` `QC` `QB` `QA` `RCO` `VCC` |
+| `74HC574` | `OE` `1D` … `8D` `GND` `CLK` `8Q` … `1Q` `VCC` |
+
+These are TI's names. Nexperia's do as well (`CP`, `MR`, `A0`, `Q0`), and so does the number. Inputs that act when low have no mark: `CLR`, `LOAD`, `OE`, `G2A`, `G2B`.
+
+A chip takes the typical delays of its data sheet at 4.5 V, 25 °C and 50 pF, and has no properties. Its `VCC` and `GND` must be on a supply of 5 V, say, and one of 0 V, and all its inputs on some net.
 
 ## Mistakes
 

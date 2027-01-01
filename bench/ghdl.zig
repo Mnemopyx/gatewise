@@ -2,11 +2,15 @@
 //! A random circuit (src/sim/random_circuit.zig) as VHDL, and what a `Sim`
 //! makes of it, to compare with what GHDL does: scripts/ghdl-check.sh.
 //!
+//! `chip` and `chip-changes` do the same for a chip with random inputs, the
+//! VHDL being bench/chips.vhd: bench/chips.zig.
+//!
 //! A line for each change of an output, and of a net that several share or
 //! that has a pull: the quantum, which, the level.
 
 const std = @import("std");
 const sim = @import("sim");
+const chips = @import("chips.zig");
 const Circuit = sim.Circuit;
 
 pub fn main(init: std.process.Init) !void {
@@ -21,6 +25,10 @@ pub fn main(init: std.process.Init) !void {
         try vhdl(&c, seed, out);
     } else if (std.mem.eql(u8, args[1], "changes")) {
         try changes(&c, init.gpa, out);
+    } else if (std.mem.eql(u8, args[1], "chip")) {
+        try chips.vhdl(seed, out);
+    } else if (std.mem.eql(u8, args[1], "chip-changes")) {
+        try chips.changes(seed, init.gpa, out);
     } else return error.Usage;
     try out.flush();
 }

@@ -211,6 +211,14 @@ Proposed:
 - The equations are trees already, and go to Castle as trees, not as text. Parts written by hand are GravenScript.
 - The gates are what the model is tested against.
 
+Three chips are modelled by hand in this way (`src/parts`), to learn what a compiler has to make: 74HC138, 74HC161, 74HC574. From them:
+
+- An output needs a delay for each cause, and not only one of its own: in the 161 CLR reaches Q in 21 ns and CLK in 25.
+- A pin may go to two nodes, and two nodes may share a path: ENT of the 161 goes to the counter and to the gate before RCO.
+- **With one typical delay for all outputs of a part, they change in the same quantum,** so a decoder behind a counter shows no glitch, although a real one may. Data sheets do not say how far apart they are. Marking what may have changed in between as unstable is not built; a late line has to be put into the netlist by hand.
+- 574: what is clocked in less than 2 ns before OE goes low is shown from the start, as CLK takes 28 ns to Q and OE 26.
+- Setup, hold and the width of pulses are not checked yet.
+
 ## Speed
 
 `zig build bench`, one thread, 1 ps, 2027-01-01. The clocked circuit has a flip-flop in each eight nodes, gates up to ten deep, wires with delays, and a 1 MHz clock.

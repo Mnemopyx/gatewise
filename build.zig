@@ -13,11 +13,12 @@ pub fn build(b: *std.Build) void {
     const native = modules(b, target, optimize);
     b.modules.put(b.graph.arena, "netlist", native.netlist) catch @panic("OOM");
     b.modules.put(b.graph.arena, "sim", native.sim) catch @panic("OOM");
+    b.modules.put(b.graph.arena, "parts", native.parts) catch @panic("OOM");
     b.modules.put(b.graph.arena, "logic", native.logic) catch @panic("OOM");
     b.modules.put(b.graph.arena, "gatewise", native.gatewise) catch @panic("OOM");
 
     const test_step = b.step("test", "Run the tests, and see that the browser's build works");
-    for ([_]*std.Build.Module{ native.netlist, native.sim, native.logic }) |m|
+    for ([_]*std.Build.Module{ native.netlist, native.sim, native.parts, native.logic }) |m|
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .filters = filters, .root_module = m })).step);
 
     // The browser comes first: what a page loads is always built.
@@ -38,12 +39,15 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("bench/ghdl.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "sim", .module = native.sim }},
+        .imports = &.{
+            .{ .name = "sim", .module = native.sim },
+            .{ .name = "gatewise", .module = native.gatewise },
+        },
     }) });
     const check = b.addSystemCommand(&.{"scripts/ghdl-check.sh"});
     check.addArtifactArg(ghdl);
     check.addPassthruArgs();
-    b.step("ghdl-check", "Random circuits in GHDL and here: [circuits] [first seed]").dependOn(&check.step);
+    b.step("ghdl-check", "Random circuits, and chips, in GHDL and here: [of each] [first seed]").dependOn(&check.step);
 
     const bench_step = b.step("bench", "How fast the simulation is; installs bench.wasm, the same for a page");
     const fast: std.lang.Optimize = .fast;
@@ -67,7 +71,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&web_bench.step);
 }
 
-const Modules = struct { netlist: *std.Build.Module, sim: *std.Build.Module, logic: *std.Build.Module, gatewise: *std.Build.Module };
+const Modules = struct { netlist: *std.Build.Module, sim: *std.Build.Module, parts: *std.Build.Module, logic: *std.Build.Module, gatewise: *std.Build.Module };
 
 fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) Modules {
     const gom = b.dependency("gom4z", .{ .target = target, .optimize = optimize });
@@ -82,6 +86,12 @@ fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
         .target = target,
         .optimize = optimize,
     });
+    const parts = b.createModule(.{
+        .root_source_file = b.path("src/parts/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "sim", .module = sim }},
+    });
     const logic = b.createModule(.{
         .root_source_file = b.path("src/logic/root.zig"),
         .target = target,
@@ -89,6 +99,7 @@ fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
         .imports = &.{
             .{ .name = "netlist", .module = netlist },
             .{ .name = "sim", .module = sim },
+            .{ .name = "parts", .module = parts },
         },
     });
     const gatewise = b.createModule(.{
@@ -98,8 +109,9 @@ fn modules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
         .imports = &.{
             .{ .name = "netlist", .module = netlist },
             .{ .name = "sim", .module = sim },
+            .{ .name = "parts", .module = parts },
             .{ .name = "logic", .module = logic },
         },
     });
-    return .{ .netlist = netlist, .sim = sim, .logic = logic, .gatewise = gatewise };
+    return .{ .netlist = netlist, .sim = sim, .parts = parts, .logic = logic, .gatewise = gatewise };
 }

@@ -5,7 +5,7 @@
 const std = @import("std");
 const netlist = @import("netlist");
 const sim = @import("sim");
-const gates = @import("gates.zig");
+const parts = @import("parts");
 const Allocator = std.mem.Allocator;
 const Level = sim.Level;
 
@@ -27,8 +27,9 @@ pub const Design = struct {
         port: ?sim.Output = null,
     };
 
-    /// By index in the netlist.
-    pub const Owner = union(enum) { part: u32, net: u32 };
+    /// By index in the netlist. A pin is called what the netlist calls it,
+    /// and has no name where no net has it.
+    pub const Owner = union(enum) { part: struct { index: u32, pin: []const u8 = "" }, net: u32 };
 
     pub const Error = Allocator.Error;
 
@@ -38,7 +39,7 @@ pub const Design = struct {
         errdefer arena.deinit();
         var m: Maker = .{ .a = arena.allocator(), .n = n, .b = .init(gpa) };
         defer m.b.deinit();
-        try m.parts();
+        try m.types();
         try m.pins();
         try m.resistors();
         const nets = try m.wires();
@@ -89,7 +90,7 @@ pub const Design = struct {
 
     fn tellOwner(d: *const Design, o: sim.Output, out: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (d.owners[@backingInt(o)]) {
-            .part => |i| try out.print("{s}.{s}", .{ d.netlist.parts[i].name, gates.find(d.netlist.parts[i].kind.ic).?.output }),
+            .part => |p| try out.print("{s}.{s}", .{ d.netlist.parts[p.index].name, p.pin }),
             .net => try out.writeAll("the world outside"),
         }
     }
@@ -114,9 +115,13 @@ const Maker = struct {
     problems: std.ArrayList(netlist.Problem) = .empty,
 
     const Made = struct {
-        gate: ?struct { of: *const gates.Gate, node: sim.Node } = null,
-        /// Of a gate: which inputs are on a net.
-        inputs: u32 = 0,
+        type: ?*const parts.Type = null,
+        /// What is behind its pins, those of each role in their order.
+        in: []parts.Behind = &.{},
+        out: []sim.Output = &.{},
+        /// By index in the type's pins: what the netlist calls those that
+        /// are on a net.
+        named: []?[]const u8 = &.{},
         /// Of a resistor or a capacitor: the nets of its two pins.
         ends: [2]?u32 = .{ null, null },
     };
@@ -137,7 +142,7 @@ const Maker = struct {
         try m.problems.append(m.a, .{ .word = word, .text = try std.fmt.allocPrint(m.a, text, args) });
     }
 
-    fn parts(m: *Maker) Allocator.Error!void {
+    fn types(m: *Maker) Allocator.Error!void {
         m.made = try m.a.alloc(Made, m.n.parts.len);
         @memset(m.made, .{});
         const usual: u32 = if (m.n.delay) |d| try m.quanta(d) else 1;
@@ -146,28 +151,62 @@ const Maker = struct {
                 .ic => |name| name,
                 else => continue,
             };
-            const gate = gates.find(name) orelse {
-                try m.problem(name, "there is no gate {s}", .{name});
+            const t = parts.find(name) orelse {
+                try m.problem(name, "there is no type {s}", .{name});
                 continue;
             };
-            const rise = if (p.rise) |r| try m.quanta(r) else usual;
-            // A delay= is both, and is told once.
-            const both = p.rise != null and p.fall != null and p.rise.?.word.ptr == p.fall.?.word.ptr;
-            const fall = if (both) rise else if (p.fall) |f| try m.quanta(f) else usual;
-            const node = m.b.add(gate.kind, .{ .rise = rise, .fall = fall }) catch |e| return only(e);
-            try m.owners.append(m.a, .{ .part = @intCast(i) });
-            if (p.start) |l| m.b.start(node.out(0), .of(l));
-            made.gate = .{ .of = gate, .node = node };
+            made.* = .{
+                .type = t,
+                .in = try m.a.alloc(parts.Behind, t.count(.in)),
+                .out = try m.a.alloc(sim.Output, t.count(.out)),
+                .named = try m.a.alloc(?[]const u8, t.pins.len),
+            };
+            @memset(made.named, null);
+            switch (t.body) {
+                .gate => |kind| try m.addGate(p, kind, usual, made),
+                .chip => |chip| try m.addChip(p, chip, made),
+            }
+            try m.owners.appendNTimes(m.a, .{ .part = .{ .index = @intCast(i) } }, m.b.outputs.items.len - m.owners.items.len);
         }
     }
 
-    /// The nearest whole number of them. What does not fit is one quantum.
+    fn addGate(m: *Maker, p: netlist.Part, kind: sim.Kind, usual: u32, made: *Made) Allocator.Error!void {
+        const rise = if (p.rise) |r| try m.quanta(r) else usual;
+        // A delay= is both, and is told once.
+        const both = p.rise != null and p.fall != null and p.rise.?.word.ptr == p.fall.?.word.ptr;
+        const fall = if (both) rise else if (p.fall) |f| try m.quanta(f) else usual;
+        const node = m.b.add(kind, .{ .rise = rise, .fall = fall }) catch |e| return only(e);
+        if (p.start) |l| m.b.start(node.out(0), .of(l));
+        for (made.in, 0..) |*x, i| x.* = .{ node.in(@intCast(i)), null };
+        made.out[0] = node.out(0);
+    }
+
+    fn addChip(m: *Maker, p: netlist.Part, c: parts.Chip, made: *Made) Allocator.Error!void {
+        if (p.rise != null or p.fall != null or p.start != null)
+            try m.problem(p.name, "{s} is a chip: its delays are those of its type, and it has no start=", .{p.name});
+        const delays = try m.a.alloc(u32, c.delays.len);
+        var fits = true;
+        for (c.delays, delays) |ns, *d| {
+            d.* = m.count(ns * 1e-9) orelse 1;
+            if (m.count(ns * 1e-9) == null) fits = false;
+        }
+        if (!fits) try m.problem(p.kind.ic, "the quantum does not suit a {s}, whose delays are some {d} ns", .{ p.kind.ic, c.delays[0] });
+        c.build(&m.b, delays, made.in, made.out) catch |e| return only(e);
+    }
+
+    /// The nearest whole number of them, if it is one that a delay may have.
+    fn count(m: *Maker, seconds: f64) ?u32 {
+        const quantum = m.n.quantum.si() catch return null;
+        const x = @round(seconds / quantum);
+        return if (x >= 1 and x <= std.math.maxInt(u32)) @intFromFloat(x) else null;
+    }
+
+    /// What does not fit is told, and is one quantum.
     fn quanta(m: *Maker, w: netlist.Written) Allocator.Error!u32 {
         const seconds = w.value.si() catch return 1;
+        if (m.count(seconds)) |n| return n;
         const quantum = m.n.quantum.si() catch return 1;
-        const x = @round(seconds / quantum);
-        if (x >= 1 and x <= std.math.maxInt(u32)) return @intFromFloat(x);
-        if (x < 1) try m.problem(w.word, "{s} is less than a quantum", .{w.word}) else try m.problem(w.word, "{s} is more quanta than a delay may have", .{w.word});
+        if (seconds < quantum) try m.problem(w.word, "{s} is less than a quantum", .{w.word}) else try m.problem(w.word, "{s} is more quanta than a delay may have", .{w.word});
         return 1;
     }
 
@@ -181,24 +220,44 @@ const Maker = struct {
                 if (std.mem.eql(u8, pin.name, "1")) made.ends[0] = @intCast(i) else if (std.mem.eql(u8, pin.name, "2")) made.ends[1] = @intCast(i) else try m.problem(pin.name, "{s} has the pins 1 and 2", .{part.name});
                 continue;
             }
-            // Of an unknown gate nothing more need be told.
-            const gate = made.gate orelse continue;
-            if (std.mem.eql(u8, pin.name, gate.of.output)) {
-                if (net.supply != null) try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, net.name }) else try d.drivers.append(m.a, gate.node.out(0));
+            // Of an unknown type nothing more need be told.
+            const t = made.type orelse continue;
+            const k = t.find(pin.name) orelse {
+                try m.problem(pin.name, "a {s} has the pins {s}", .{ t.name, try pinList(m.a, t) });
+                continue;
+            };
+            if (made.named[k]) |other| {
+                try m.problem(pin.name, "{s}.{s} is the same pin as {s}.{s}, which is on a net already", .{ part.name, pin.name, part.name, other });
                 continue;
             }
-            for (gate.of.inputs, 0..) |name, k| {
-                if (!std.mem.eql(u8, pin.name, name)) continue;
-                try d.inputs.append(m.a, gate.node.in(@intCast(k)));
-                made.inputs |= @as(u32, 1) << @intCast(k);
-                break;
-            } else try m.problem(pin.name, "a gate {s} has the pins {s}", .{ gate.of.name, try pinList(m.a, gate.of) });
+            made.named[k] = pin.name;
+            const role = t.pins[k].role;
+            var nth: usize = 0;
+            for (t.pins[0..k]) |x| nth += @intFromBool(x.role == role);
+            switch (role) {
+                .in => for (made.in[nth]) |x| if (x) |to| try d.inputs.append(m.a, to),
+                .out => if (net.supply != null) {
+                    try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, net.name });
+                } else {
+                    try d.drivers.append(m.a, made.out[nth]);
+                    m.owners.items[@backingInt(made.out[nth])].part.pin = pin.name;
+                },
+                .vcc, .gnd => {
+                    const wanted: Level = if (role == .vcc) .high else .low;
+                    if (net.supply == null or supplyLevel(&net) != wanted)
+                        try m.problem(pin.name, "{s}.{s} is {s}, and {s} no such supply", .{ part.name, pin.name, t.pins[k].names[0], net.name });
+                },
+            }
         };
     }
 
-    fn pinList(a: Allocator, gate: *const gates.Gate) Allocator.Error![]const u8 {
-        const inputs = try std.mem.join(a, ", ", gate.inputs);
-        return std.fmt.allocPrint(a, "{s} and {s}", .{ inputs, gate.output });
+    fn pinList(a: Allocator, t: *const parts.Type) Allocator.Error![]const u8 {
+        var list: std.Io.Writer.Allocating = .init(a);
+        for (t.pins, 0..) |p, i| {
+            const before = if (i == 0) "" else if (i + 1 == t.pins.len) " and " else ", ";
+            list.writer.print("{s}{s}", .{ before, p.names[0] }) catch return error.OutOfMemory;
+        }
+        return list.written();
     }
 
     /// From a net to a supply it is a pull; only its direction counts.
@@ -249,7 +308,7 @@ const Maker = struct {
             }
             if (held and net.pull != .none) try m.problem(net.name, "{s} is a supply, and not pulled", .{net.name});
             if (held and net.port == .in) try m.problem(net.name, "{s} is a supply, and not driven from outside", .{net.name});
-            if (held and supplyLevel(net) == .unknown and d.inputs.items.len > 0) try m.problem(net.name, "{s} is less than 0 V, which means nothing to logical gates", .{net.name});
+            if (held and supplyLevel(net) == .unknown and d.inputs.items.len > 0) try m.problem(net.name, "{s} is less than 0 V, which means nothing to logical inputs", .{net.name});
             if (!held and d.up and d.down) try m.problem(net.name, "{s} is pulled up and down: a logical net is unknown then while nothing drives it", .{net.name});
             if (d.drivers.items.len == 0 and d.inputs.items.len > 0 and d.pull() == .none) try m.problem(net.name, "nothing drives {s}", .{net.name});
 
@@ -265,12 +324,12 @@ const Maker = struct {
         return nets;
     }
 
-    /// Inputs on no net at all.
+    /// Inputs, and the pins a chip is powered by, on no net at all.
     fn loose(m: *Maker) Allocator.Error!void {
         for (m.n.parts, m.made) |p, made| {
-            const gate = made.gate orelse continue;
-            for (gate.of.inputs, 0..) |name, k| {
-                if (made.inputs >> @intCast(k) & 1 == 0) try m.problem(p.name, "{s}.{s} is on no net", .{ p.name, name });
+            const t = made.type orelse continue;
+            for (t.pins, made.named) |pin, named| {
+                if (pin.role != .out and named == null) try m.problem(p.name, "{s}.{s} is on no net", .{ p.name, pin.names[0] });
             }
         }
     }

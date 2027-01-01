@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The chips against the function tables of their data sheets, one chip at a
+//! time and settled. How long they take is checked against GHDL
+//! (bench/chips.vhd).
+
+const std = @import("std");
+const sim = @import("sim");
+const root = @import("root.zig");
+const Level = sim.Level;
+const gpa = std.testing.allocator;
+const expectEqual = std.testing.expectEqual;
+
+/// A chip with its inputs driven from outside.
+const Bench = struct {
+    sim: sim.Sim,
+    type: *const root.Type,
+    /// By index in the type's pins.
+    at: [20]?sim.Output,
+
+    fn init(name: []const u8) !Bench {
+        const t = root.find(name).?;
+        var b: sim.Builder = .init(gpa);
+        defer b.deinit();
+        var in: [20]root.Behind = undefined;
+        var out: [20]sim.Output = undefined;
+        var delays: [8]u32 = undefined;
+        const chip = t.body.chip;
+        for (chip.delays, 0..) |ns, i| delays[i] = @intFromFloat(ns);
+        try chip.build(&b, delays[0..chip.delays.len], in[0..t.count(.in)], out[0..t.count(.out)]);
+        var at: [20]?sim.Output = @splat(null);
+        var i: usize = 0;
+        var o: usize = 0;
+        for (t.pins, 0..) |p, k| switch (p.role) {
+            .in => {
+                const port = try b.add(sim.kinds.port, .same(1));
+                for (in[i]) |x| if (x) |to| try b.connect(port.out(0), to, 0);
+                at[k] = port.out(0);
+                i += 1;
+            },
+            .out => {
+                at[k] = out[o];
+                o += 1;
+            },
+            else => {},
+        };
+        return .{ .sim = try b.build(), .type = t, .at = at };
+    }
+
+    fn put(b: *Bench, pin: []const u8, l: Level) !void {
+        try b.sim.set(b.at[b.type.find(pin).?].?, l, b.sim.now() + 1);
+        try b.sim.run(b.sim.now() + 1);
+    }
+
+    fn settled(b: *Bench, pin: []const u8) !Level {
+        try b.sim.run(b.sim.now() + 100);
+        return b.sim.levelOf(b.at[b.type.find(pin).?].?);
+    }
+};
+
+test "pins are in order, and every name is one pin" {
+    for (root.all) |*t| for (t.pins, 0..) |p, i| {
+        if (t.body == .chip) try expectEqual(i + 1, p.number);
+        for (p.names) |name| try expectEqual(i, t.find(name));
+    };
+}
+
+test "138: every row of its table" {
+    var b: Bench = try .init("74HC138");
+    defer b.sim.deinit();
+    for (0..64) |v| {
+        for ([_][]const u8{ "A", "B", "C", "G2A", "G2B", "G1" }, 0..) |pin, i| try b.put(pin, .of(v >> @intCast(i) & 1 == 1));
+        for (0..8) |y| {
+            const name = [_]u8{ 'Y', '0' + @as(u8, @intCast(y)) };
+            try expectEqual(Level.of(!(v >> 3 == 0b100 and v & 7 == y)), try b.settled(&name));
+        }
+    }
+}
+
+test "161: clears, loads, counts, holds and carries" {
+    var b: Bench = try .init("74HC161");
+    defer b.sim.deinit();
+    for ([_][]const u8{ "CLK", "A", "B", "C", "D" }) |pin| try b.put(pin, .low);
+    for ([_][]const u8{ "LOAD", "ENP", "ENT" }) |pin| try b.put(pin, .high);
+    try expectEqual(.unknown, try b.settled("QA"));
+    try b.put("CLR", .low);
+    try b.put("CLR", .high);
+    var count: u4 = 0;
+    var prng: std.Random.DefaultPrng = .init(1);
+    const r = prng.random();
+    var full: u32 = 0;
+    for (0..3000) |i| {
+        // Mostly left to count, to reach the end.
+        const load = r.uintLessThan(u32, 30) == 0;
+        const enp = r.uintLessThan(u32, 8) != 0;
+        const ent = r.uintLessThan(u32, 8) != 0;
+        const data = r.int(u4);
+        for ([_][]const u8{ "A", "B", "C", "D" }, 0..) |pin, k| try b.put(pin, .of(data >> @intCast(k) & 1 == 1));
+        try b.put("LOAD", .of(!load));
+        try b.put("ENP", .of(enp));
+        try b.put("ENT", .of(ent));
+        if (i % 100 == 99) {
+            try b.put("CLR", .low);
+            count = 0;
+        }
+        try b.put("CLK", .high);
+        if (i % 100 != 99) count = if (load) data else if (enp and ent) count +% 1 else count;
+        try b.put("CLR", .high);
+        try b.put("CLK", .low);
+        for ([_][]const u8{ "QA", "QB", "QC", "QD" }, 0..) |pin, k| try expectEqual(Level.of(count >> @intCast(k) & 1 == 1), try b.settled(pin));
+        try expectEqual(Level.of(count == 15 and ent), try b.settled("RCO"));
+        full += @intFromBool(count == 15 and ent);
+    }
+    try std.testing.expect(full > 20);
+}
+
+test "574: takes, holds and lets go" {
+    var b: Bench = try .init("74HC574");
+    defer b.sim.deinit();
+    var q: ?u8 = null;
+    var prng: std.Random.DefaultPrng = .init(1);
+    const r = prng.random();
+    try b.put("CLK", .low);
+    for (0..1000) |_| {
+        const data = r.int(u8);
+        const oe = r.boolean();
+        for (0..8) |i| try b.put(&.{ '1' + @as(u8, @intCast(i)), 'D' }, .of(data >> @intCast(i) & 1 == 1));
+        try b.put("OE", .of(oe));
+        if (r.boolean()) {
+            try b.put("CLK", .high);
+            try b.put("CLK", .low);
+            q = data;
+        }
+        for (0..8) |i| {
+            const expected: Level = if (oe) .none else if (q) |x| .of(x >> @intCast(i) & 1 == 1) else .unknown;
+            try expectEqual(expected, try b.settled(&.{ '1' + @as(u8, @intCast(i)), 'Q' }));
+        }
+    }
+}
+
+test "what an unknown input leaves known is so whatever it is" {
+    var prng: std.Random.DefaultPrng = .init(1);
+    const r = prng.random();
+    for ([_][]const u8{ "74HC138", "74HC161", "74HC574" }) |name| {
+        var known: u32 = 0;
+        var unknown: u32 = 0;
+        for (0..150) |_| {
+            const t = root.find(name).?;
+            // First what makes its state known, then a few changes, some
+            // of them to an unknown level.
+            const Step = struct { pin: u8, to: Level };
+            var steps: [26]Step = undefined;
+            var unknowns: usize = 0;
+            for (&steps, 0..) |*s, i| {
+                const pin: u8 = if (i < 20) @intCast(i % t.pins.len) else r.uintLessThan(u8, @intCast(t.pins.len));
+                s.* = .{ .pin = pin, .to = .of(r.boolean()) };
+                if (i >= 20 and r.boolean()) {
+                    s.to = .unknown;
+                    unknowns += 1;
+                }
+            }
+            var seen: [20]Level = @splat(.unknown);
+            var ever: [2][20]bool = @splat(@splat(false));
+            // Run 0 has the unknown levels; the others each put 0 and 1
+            // for them.
+            for (0..(@as(usize, 1) << @intCast(unknowns)) + 1) |run| {
+                var b: Bench = try .init(name);
+                defer b.sim.deinit();
+                if (b.type.find("CLR") != null) {
+                    try b.put("CLR", .low);
+                } else if (b.type.find("CLK") != null) {
+                    for (0..8) |i| try b.put(&.{ '1' + @as(u8, @intCast(i)), 'D' }, .low);
+                    try b.put("CLK", .low);
+                    try b.put("CLK", .high);
+                }
+                var nth: u5 = 0;
+                for (steps) |s| {
+                    const at = b.at[s.pin] orelse continue;
+                    if (t.pins[s.pin].role != .in) continue;
+                    var to = s.to;
+                    if (to == .unknown) {
+                        if (run > 0) to = .of((run - 1) >> nth & 1 == 1);
+                        nth += 1;
+                    }
+                    try b.sim.set(at, to, b.sim.now() + 1);
+                    try b.sim.run(b.sim.now() + 100);
+                }
+                for (t.pins, 0..) |p, i| if (p.role == .out) {
+                    const l = b.sim.levelOf(b.at[i].?);
+                    if (run == 0) {
+                        seen[i] = l;
+                        if (l == .unknown) unknown += 1 else known += 1;
+                    } else {
+                        if (seen[i] != .unknown) try expectEqual(seen[i], l);
+                        ever[@intFromBool(l == .high)][i] = true;
+                    }
+                };
+            }
+            // What it says is unknown may truly be either; the others
+            // remember, and may say so too often.
+            if (t.find("CLK") == null) for (t.pins, seen[0..t.pins.len], 0..) |p, l, i| {
+                if (p.role == .out and l == .unknown) try std.testing.expect(ever[0][i] and ever[1][i]);
+            };
+        }
+        // Neither all nor nothing.
+        try std.testing.expect(known > 100 and unknown > 30);
+    }
+}

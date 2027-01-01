@@ -4,6 +4,7 @@
 const std = @import("std");
 const netlist = @import("netlist");
 const sim = @import("sim");
+const parts = @import("parts");
 const Design = @import("design.zig").Design;
 const gpa = std.testing.allocator;
 const expectEqual = std.testing.expectEqual;
@@ -185,25 +186,26 @@ test "a flip-flop that divides its clock by two" {
 }
 
 test "every gate by its name" {
-    const gates = @import("gates.zig");
-    for (gates.all) |g| {
+    for (parts.all) |*g| {
+        if (g.body != .gate) continue;
         if (!std.ascii.isDigit(g.name[g.name.len - 1])) continue;
         var text: std.Io.Writer.Allocating = .init(gpa);
         defer text.deinit();
         try text.writer.print("G1 {s}\nnet Y G1.Y\n", .{g.name});
-        for (g.inputs) |i| try text.writer.print("net {s}1 in G1.{s}\n", .{ i, i });
+        const inputs = g.count(.in);
+        for (g.pins[0..inputs]) |p| try text.writer.print("net {s}1 in G1.{s}\n", .{ p.names[0], p.names[0] });
         const op = g.name[0 .. g.name.len - 1];
         const inverts = op[0] == 'n' or op[0] == 'x' and op[1] == 'n';
         var l: Loaded = try .init(gpa, text.written());
         defer l.deinit();
         try l.expectProblems("");
-        for (0..@as(usize, 1) << @intCast(g.inputs.len)) |v| {
+        for (0..@as(usize, 1) << @intCast(inputs)) |v| {
             const t = l.d.sim.now();
-            for (1..g.inputs.len + 1, 0..) |net, k| try l.d.set(@intCast(net), .of(v >> @intCast(k) & 1 == 1), t + 1);
+            for (1..inputs + 1, 0..) |net, k| try l.d.set(@intCast(net), .of(v >> @intCast(k) & 1 == 1), t + 1);
             try l.d.sim.run(t + 10);
             const ones = @popCount(v);
             const plain = switch (op[op.len - 1]) {
-                'd' => ones == g.inputs.len,
+                'd' => ones == inputs,
                 else => if (op[0] == 'x') ones % 2 == 1 else ones > 0,
             };
             try expectEqual(sim.Level.of(plain != inverts), l.d.levelOf(0));
@@ -216,7 +218,7 @@ test "problems" {
         \\supply VCC 5V
         \\supply GND 0V
         \\supply NEG -5V
-        \\U1 74HC161
+        \\U1 74HC999
         \\G1 nand2 delay=0.1ps
         \\G2 inverter rise=5ms fall=1ns
         \\G3 inverter
@@ -234,14 +236,14 @@ test "problems" {
     );
     defer l.deinit();
     try l.expectProblems(
-        \\4:4: there is no gate 74HC161
+        \\4:4: there is no type 74HC999
         \\5:16: 0.1ps is less than a quantum
         \\6:18: 5ms is more quanta than a delay may have
         \\10:1: R3 is between two nets and no supply, which means nothing to logical nets
         \\11:1: R4 pulls to less than 0 V, which means nothing to logical nets
         \\12:17: G3.Y is an output, and VCC a supply
         \\15:5: A is pulled up and down: a logical net is unknown then while nothing drives it
-        \\16:17: a gate nand2 has the pins A, B and Y
+        \\16:17: a nand2 has the pins A, B and Y
         \\16:27: R3 has the pins 1 and 2
         \\17:5: nothing drives C
         \\
@@ -277,6 +279,89 @@ test "damaged netlists are made and run without harm" {
     }
 }
 
+const decoder_glitch =
+    \\supply VCC 5V
+    \\supply GND 0V
+    \\U1 74HC161
+    \\U2 74HC138
+    \\U3 74HC574
+    \\delay 1ns
+    \\G1 buffer delay=LATE
+    \\G2 buffer
+    \\G3 buffer
+    \\net CLR in U1.1
+    \\net CLK in U1.CP
+    \\net QA    U1.Q0 G1.A
+    \\net A     G1.Y U2.A0
+    \\net QB    U1.QB G2.A
+    \\net B     G2.Y U2.B
+    \\net QC    U1.12 G3.A
+    \\net C     G3.Y U2.3
+    \\net SEL   U2.Y5 U3.CLK
+    \\net Q     U3.Q0
+    \\net VCC   U1.16 U1.ENT U1.ENP U1.LOAD U2.16 U2.G1 U3.20 U3.D0 U3.D1 U3.D2 U3.D3 U3.D4 U3.D5 U3.D6 U3.D7
+    \\net GND   U1.8 U1.3 U1.4 U1.5 U1.6 U2.8 U2.4 U2.5 U3.10 U3.OE
+;
+
+test "a counter into a decoder: one late line selects what was never counted" {
+    // All alike, and one 1 ns later than the others.
+    for ([_][]const u8{ "1ns", "2ns" }, [_]bool{ false, true }) |late, glitches| {
+        const text = try std.mem.replaceOwned(u8, gpa, decoder_glitch, "LATE", late);
+        defer gpa.free(text);
+        var l: Loaded = try .init(gpa, text);
+        defer l.deinit();
+        try l.expectProblems("");
+        try l.set("CLR", .low, 1);
+        try l.set("CLK", .low, 1);
+        try l.set("CLR", .high, 50_000);
+        try expectEqual(.high, try l.at("SEL", 99_000));
+        const sel = l.d.nets[l.d.find("SEL").?].output;
+        const before = l.d.sim.changeCount(sel);
+        // Rises at 100 ns, 200 ns and so on, and so counts to 4.
+        for (1..5) |i| {
+            try l.set("CLK", .high, i * 100_000);
+            try l.d.sim.run(i * 100_000);
+            try l.set("CLK", .low, i * 100_000 + 50_000);
+            if (i < 4) try l.d.sim.run(i * 100_000 + 50_000);
+        }
+        // From 3 to 4 the count is there at 425 ns, and B and C are at the
+        // decoder at 426. With A at 427 it is 5 in between.
+        try expectEqual(.high, try l.at("SEL", 443_999));
+        try expectEqual(sim.Level.of(!glitches), try l.at("SEL", 444_000));
+        try expectEqual(.high, try l.at("SEL", 445_000));
+        // It clocks the register, which should not have been.
+        try expectEqual(.unknown, try l.at("Q", 472_999));
+        try expectEqual(if (glitches) sim.Level.high else .unknown, try l.at("Q", 473_000));
+        try expectEqual(@as(u32, if (glitches) 2 else 0), l.d.sim.changeCount(sel) - before);
+    }
+}
+
+test "pins of a chip, by either name and by number" {
+    var l: Loaded = try .init(gpa,
+        \\supply P 5V
+        \\supply N -5V
+        \\supply GND 0V
+        \\U2 74HC138 delay=3ns
+        \\net P   U2.16 U2.6
+        \\net N   U2.GND
+        \\net GND U2.E1 U2.5
+        \\net X   in U2.A0 U2.A U2.17 U2.B
+        \\net Y   U2.Y0
+    );
+    defer l.deinit();
+    try l.expectProblems(
+        \\4:1: U2 is a chip: its delays are those of its type, and it has no start=
+        \\4:1: U2.C is on no net
+        \\6:12: U2.GND is GND, and N no such supply
+        \\8:21: U2.A is the same pin as U2.A0, which is on a net already
+        \\8:26: a 74HC138 has the pins A, B, C, G2A, G2B, G1, Y7, GND, Y6, Y5, Y4, Y3, Y2, Y1, Y0 and VCC
+        \\
+    );
+    var coarse: Loaded = try .init(gpa, "quantum 1us\nsupply V 5V\nsupply G 0V\nU1 74HC138\nnet V U1.VCC U1.G1\nnet G U1.GND U1.A U1.B U1.C U1.G2A U1.G2B\n");
+    defer coarse.deinit();
+    try coarse.expectProblems("4:4: the quantum does not suit a 74HC138, whose delays are some 18 ns\n");
+}
+
 test "out of memory anywhere leaves nothing behind" {
     try std.testing.checkAllAllocationFailures(gpa, struct {
         fn run(a: std.mem.Allocator) !void {
@@ -284,6 +369,8 @@ test "out of memory anywhere leaves nothing behind" {
             defer l.deinit();
             try l.set("E1", .high, 1);
             try l.d.sim.run(100);
+            var c: Loaded = try .init(a, decoder_glitch);
+            defer c.deinit();
         }
     }.run, .{});
 }
