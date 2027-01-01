@@ -18,11 +18,12 @@ pub const all: []const Type = &([_]Type{
     gate("flipflop", kinds.flip_flop, &.{ "D", "CP" }, "Q"),
 } ++ with_inputs);
 
-/// The inputs in the order of the kind's.
+/// The inputs in the order of the kind's. The output has ID 1 and the inputs
+/// those after it, so that a gate keeps its nets when it is given more inputs.
 fn gate(comptime name: []const u8, comptime kind: sim.Kind, comptime inputs: []const []const u8, comptime output: []const u8) Type {
     comptime var pins: [inputs.len + 1]Pin = undefined;
-    for (inputs, 0..) |x, i| pins[i] = .{ .names = &.{x}, .role = .in };
-    pins[inputs.len] = .{ .names = &.{output}, .role = .out };
+    for (inputs, 0..) |x, i| pins[i] = .{ .id = i + 2, .names = &.{x}, .role = .in };
+    pins[inputs.len] = .{ .id = 1, .names = &.{output}, .role = .out };
     const done = pins;
     return .{ .name = name, .pins = &done, .body = .{ .gate = kind } };
 }

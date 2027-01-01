@@ -179,13 +179,18 @@ Built in `src/design`: the classes, a document of them changed in transactions, 
 | `Gate`, `Chip` | `Component` | a gate its delays and level at first; a chip its type's |
 | `Block` | `Component` | what is inside it, such as a latch made of gates |
 | `Net` | `Element` | its supply, pull, wire length, and what drives it from outside |
-| `Pin` | | its component, its name there, and the net it is on |
+| `Pin` | | its component, which of its pins it is, by ID, and the net it is on |
 | `Sheet` | | a drawing: its name and its own style |
 | `Shown` | | an element, the sheet it is on, and a style |
 | `Placed` | `Shown` | a component's place on the grid, turned or mirrored; which unit of the chip |
 | `Wired` | `Shown` | a net's lines and the places of its labels |
 | `Style` | | a name, a style it is based on, and attributes, each of which may be left out |
 
+- **A pin has an ID that stays** (**decided 2027-01-01**), besides its number and its names.
+  - *The type gives it,* in `src/parts`, once and for good. Names may be added or corrected, and the number is the package's: the same chip in another package may have it elsewhere. Neither touches a design that has the ID.
+  - *Names and numbers are for finding it,* when a netlist is read or someone types one. The name it was last called by is kept to show.
+  - *Types that may stand in for each other give like pins the same ID.* A `nand2` changed for a `nor3` keeps its nets, as would a 74HC161 changed for a 74LS161.
+  - *Proposed for blocks:* the block gives its pins their IDs as they are made, and does not use one again. They hold through a renaming, and tell which pin of the function is which net among the gates when it is made transparent.
 - **Looks are attached, and not part of what they are attached to.** `Shown` refers to the element; the element does not know of it, and the reverse index finds all there are. So an element may be drawn on several sheets or on none, a design read from a netlist has no looks until it is drawn, and a change of looks alone never touches the simulation.
 - **A chip may have several places on one sheet,** as the four gates of a 74HC00 are drawn apart. A net has no one place, but lines and labels.
 - **An attribute left out** is looked for in the style it is based on, then the sheet's, then the theme's. Attributes are fields with types (colour, line width, dash, fill, text size, hidden), and not names with values, so that a mistake is found and a property panel knows what to offer.

@@ -30,8 +30,8 @@ pub const Design = struct {
     };
 
     /// By index in the netlist. A pin is called what the netlist calls it,
-    /// and has no name where no net has it.
-    pub const Owner = union(enum) { part: struct { index: u32, pin: []const u8 = "" }, net: u32 };
+    /// `id` is its type's; it has neither where no net has it.
+    pub const Owner = union(enum) { part: struct { index: u32, pin: []const u8 = "", id: u16 = 0 }, net: u32 };
 
     pub const Error = Allocator.Error;
 
@@ -259,7 +259,9 @@ const Maker = struct {
                     try m.problem(pin.name, "{s}.{s} is an output, and {s} a supply", .{ part.name, pin.name, net.name });
                 } else {
                     try d.drivers.append(m.a, made.out[nth]);
-                    m.owners.items[@backingInt(made.out[nth])].part.pin = pin.name;
+                    const owner = &m.owners.items[@backingInt(made.out[nth])].part;
+                    owner.pin = pin.name;
+                    owner.id = t.pins[k].id;
                 },
                 .vcc, .gnd => {
                     const wanted: Level = if (role == .vcc) .high else .low;

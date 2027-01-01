@@ -2,6 +2,7 @@
 const std = @import("std");
 const netlist = @import("netlist");
 const draw = @import("draw");
+const parts = @import("parts");
 const c = @import("classes.zig");
 const Document = @import("document.zig").Document;
 const import = @import("import.zig").import;
@@ -44,14 +45,29 @@ test "a netlist as objects, which outlive it" {
 
     // By the pins that are on Y, which stands after VCC and A: G1.Y and U1.CP.
     var on: [2][]const u8 = undefined;
+    var ids: [2]u16 = undefined;
     var count: usize = 0;
     for (d.uses.usersOf(got.nets[2])) |u| if (d.part(c.Pin, u.from)) |p| {
         on[count] = d.part(c.Element, p.of.obj().?).?.name;
+        ids[count] = p.id;
         count += 1;
     };
     try expectEqual(2, count);
     try expectEqualStrings("G1", on[0]);
     try expectEqualStrings("U1", on[1]);
+    // By another name, or its number, it is the same pin.
+    const counter = parts.find("74HC161").?;
+    for ([_][]const u8{ "CP", "CLK", "2" }) |name| try expectEqual(ids[1], counter.pins[counter.find(name).?].id);
+}
+
+test "a pin that is not known keeps its name and has no ID" {
+    const d = try Document.create(gpa);
+    defer d.destroy();
+    const got = try load(d, "U1 74XX999\nU2 74HC161\nnet A U1.CP U2.NO");
+    for (d.uses.usersOf(got.nets[0])) |u| if (d.part(c.Pin, u.from)) |p| {
+        try expectEqual(0, p.id);
+        try std.testing.expect(p.name.len == 2);
+    };
 }
 
 test "an attribute left out is looked for in the base, then the sheet" {

@@ -4,6 +4,7 @@ const gom = @import("gom4z");
 const netlist = @import("netlist");
 const logic = @import("logic");
 const sim = @import("sim");
+const parts = @import("parts");
 const c = @import("classes.zig");
 const Document = @import("document.zig").Document;
 const import = @import("import.zig").import;
@@ -11,7 +12,6 @@ const Live = @import("live.zig").Live;
 const gpa = std.testing.allocator;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
-const expectEqualStrings = std.testing.expectEqualStrings;
 
 /// Two inverters far apart, a microsecond each, in quanta of 1 ns.
 const text =
@@ -58,7 +58,7 @@ test "a change reaches every drawing of a part and its net, and only what is in 
     try expectEqual(2, l.looks.items.len);
     const gate = l.showsOf(find(&l, near));
     try expectEqual(1, gate.len);
-    try expectEqualStrings("Y", gate[0].pin);
+    try expectEqual(parts.find("inverter").?.pins[1].id, gate[0].pin);
     try running.sim.run(10_999);
     try expect(!l.changed());
     try expectEqual(sim.Level.high, l.level(&gate[0]));

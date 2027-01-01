@@ -64,6 +64,20 @@ test "pins are in order, and every name is one pin" {
     };
 }
 
+test "an ID is one pin, and not its number" {
+    for (root.all) |*t| for (t.pins, 0..) |p, i| {
+        try std.testing.expect(p.id != 0);
+        try expectEqual(i, t.byId(p.id));
+    };
+    const t = root.find("74HC138").?;
+    try expectEqual(t.find("15"), t.byId(7));
+    try expectEqual(t.find("Y0"), t.byId(7));
+    // A gate given more inputs, or another function.
+    const from = root.find("nand2").?;
+    const to = root.find("nor3").?;
+    for (from.pins) |p| try std.testing.expectEqualStrings(p.names[0], to.pins[to.byId(p.id).?].names[0]);
+}
+
 test "138: every row of its table" {
     var b: Bench = try .init("74HC138");
     defer b.sim.deinit();

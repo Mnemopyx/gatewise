@@ -38,11 +38,23 @@ pub fn import(d: *Document, n: *const netlist.Netlist) Document.Error!Imported {
         for (x.pins) |p| {
             const pin = try d.add(classes.Pin);
             try d.set(pin, classes.Pin, "of", components[p.part]);
+            try d.set(pin, classes.Pin, "id", idOf(&n.parts[p.part], p.name));
             try d.set(pin, classes.Pin, "name", try d.keep(u8, p.name));
             try d.set(pin, classes.Pin, "net", o.*);
         }
     }
     return .{ .block = block, .components = components, .nets = nets };
+}
+
+fn idOf(p: *const netlist.Part, pin: []const u8) u16 {
+    switch (p.kind) {
+        .ic => |name| {
+            const t = parts.find(name) orelse return 0;
+            return t.pins[t.find(pin) orelse return 0].id;
+        },
+        // Their pins are 1 and 2, and so are the IDs.
+        .resistor, .capacitor => return if (std.mem.eql(u8, pin, "1")) 1 else if (std.mem.eql(u8, pin, "2")) 2 else 0,
+    }
 }
 
 fn element(d: *Document, o: Obj, name: []const u8, block: Obj) Document.Error!void {

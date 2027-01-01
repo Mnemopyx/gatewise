@@ -26,6 +26,12 @@ pub const Type = struct {
         return null;
     }
 
+    /// Index in `pins` of the one with that ID.
+    pub fn byId(t: *const Type, id: u16) ?usize {
+        for (t.pins, 0..) |p, i| if (p.id == id) return i;
+        return null;
+    }
+
     pub fn count(t: *const Type, role: Pin.Role) usize {
         var n: usize = 0;
         for (t.pins) |p| n += @intFromBool(p.role == role);
@@ -34,9 +40,15 @@ pub const Type = struct {
 };
 
 pub const Pin = struct {
+    /// What a design keeps of it. Given once and for good: never changed,
+    /// nor given to another pin of the type, whatever becomes of its names
+    /// and number. Not 0. Its value means nothing. Types that may stand in
+    /// for each other give the same to pins that do the same.
+    id: u16,
     /// Makers call the same pin by different names.
     names: []const []const u8,
-    /// Of a package with pins through the board; 0 where there is none.
+    /// Where it is on the package, which another package may have elsewhere.
+    /// Of one with pins through the board; 0 where there is none.
     number: u8 = 0,
     role: Role,
 

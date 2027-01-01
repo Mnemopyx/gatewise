@@ -62,7 +62,11 @@ pub const Net = struct {
 pub const Pin = struct {
     pub const _class = .{};
     of: Ref(Component) = .{},
-    /// By name or number: "CP", "2".
+    /// Which of its component's pins, by the ID the type gives it
+    /// (`parts.Pin.id`). 0 where the type, or the pin, is not known.
+    id: u16 = 0,
+    /// The name or number it was last called by: "CP", "2". Only to show,
+    /// and to find it by when its type becomes known.
     name: []const u8 = "",
     net: Ref(Net) = .{},
 };

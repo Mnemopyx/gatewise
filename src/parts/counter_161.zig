@@ -21,22 +21,22 @@ pub const hc: root.Type = .{
 };
 
 const pins = [_]root.Pin{
-    .{ .names = &.{ "CLR", "MR" }, .number = 1, .role = .in },
-    .{ .names = &.{ "CLK", "CP" }, .number = 2, .role = .in },
-    .{ .names = &.{ "A", "D0" }, .number = 3, .role = .in },
-    .{ .names = &.{ "B", "D1" }, .number = 4, .role = .in },
-    .{ .names = &.{ "C", "D2" }, .number = 5, .role = .in },
-    .{ .names = &.{ "D", "D3" }, .number = 6, .role = .in },
-    .{ .names = &.{ "ENP", "CEP" }, .number = 7, .role = .in },
-    .{ .names = &.{"GND"}, .number = 8, .role = .gnd },
-    .{ .names = &.{ "LOAD", "PE" }, .number = 9, .role = .in },
-    .{ .names = &.{ "ENT", "CET" }, .number = 10, .role = .in },
-    .{ .names = &.{ "QD", "Q3" }, .number = 11, .role = .out },
-    .{ .names = &.{ "QC", "Q2" }, .number = 12, .role = .out },
-    .{ .names = &.{ "QB", "Q1" }, .number = 13, .role = .out },
-    .{ .names = &.{ "QA", "Q0" }, .number = 14, .role = .out },
-    .{ .names = &.{ "RCO", "TC" }, .number = 15, .role = .out },
-    .{ .names = &.{"VCC"}, .number = 16, .role = .vcc },
+    .{ .id = 1, .names = &.{ "CLR", "MR" }, .number = 1, .role = .in },
+    .{ .id = 2, .names = &.{ "CLK", "CP" }, .number = 2, .role = .in },
+    .{ .id = 3, .names = &.{ "A", "D0" }, .number = 3, .role = .in },
+    .{ .id = 4, .names = &.{ "B", "D1" }, .number = 4, .role = .in },
+    .{ .id = 5, .names = &.{ "C", "D2" }, .number = 5, .role = .in },
+    .{ .id = 6, .names = &.{ "D", "D3" }, .number = 6, .role = .in },
+    .{ .id = 7, .names = &.{ "ENP", "CEP" }, .number = 7, .role = .in },
+    .{ .id = 15, .names = &.{"GND"}, .number = 8, .role = .gnd },
+    .{ .id = 8, .names = &.{ "LOAD", "PE" }, .number = 9, .role = .in },
+    .{ .id = 9, .names = &.{ "ENT", "CET" }, .number = 10, .role = .in },
+    .{ .id = 13, .names = &.{ "QD", "Q3" }, .number = 11, .role = .out },
+    .{ .id = 12, .names = &.{ "QC", "Q2" }, .number = 12, .role = .out },
+    .{ .id = 11, .names = &.{ "QB", "Q1" }, .number = 13, .role = .out },
+    .{ .id = 10, .names = &.{ "QA", "Q0" }, .number = 14, .role = .out },
+    .{ .id = 14, .names = &.{ "RCO", "TC" }, .number = 15, .role = .out },
+    .{ .id = 16, .names = &.{"VCC"}, .number = 16, .role = .vcc },
 };
 
 /// Two nodes: the counter, and the gate before RCO, which ENT reaches

@@ -30,7 +30,7 @@ pub const Live = struct {
     /// The last transaction that `view` knows of.
     as_of: u64 = 0,
 
-    const Output = struct { output: sim.Output, pin: []const u8 };
+    const Output = struct { output: sim.Output, pin: u16 };
 
     pub const Look = struct {
         /// A `Placed` or a `Wired`.
@@ -42,8 +42,8 @@ pub const Live = struct {
     /// One of a component's outputs, or a net.
     pub const Shows = struct {
         output: sim.Output,
-        /// As the netlist has it; empty for a net.
-        pin: []const u8,
+        /// The ID its type gives it; 0 for a net.
+        pin: u16,
         /// Its changes when it was last drawn.
         seen: u32,
     };
@@ -70,17 +70,17 @@ pub const Live = struct {
         const next = try gpa.dupe(u32, l.first[0..parts]);
         defer gpa.free(next);
         for (running.owners, 0..) |w, o| if (ofPin(w)) |p| {
-            l.outputs[next[p.index]] = .{ .output = @fromBackingInt(@intCast(o)), .pin = p.pin };
+            l.outputs[next[p.index]] = .{ .output = @fromBackingInt(@intCast(o)), .pin = p.id };
             next[p.index] += 1;
         };
-        for (running.nets, l.outputs[l.first[parts]..]) |n, *o| o.* = .{ .output = n.output, .pin = "" };
+        for (running.nets, l.outputs[l.first[parts]..]) |n, *o| o.* = .{ .output = n.output, .pin = 0 };
         return l;
     }
 
     /// Outputs inside a chip are not shown.
     fn ofPin(w: logic.Design.Owner) ?@FieldType(logic.Design.Owner, "part") {
         return switch (w) {
-            .part => |p| if (p.pin.len == 0) null else p,
+            .part => |p| if (p.id == 0) null else p,
             .net => null,
         };
     }

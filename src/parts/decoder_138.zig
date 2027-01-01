@@ -21,22 +21,22 @@ pub const hc: root.Type = .{
 };
 
 const pins = [_]root.Pin{
-    .{ .names = &.{ "A", "A0" }, .number = 1, .role = .in },
-    .{ .names = &.{ "B", "A1" }, .number = 2, .role = .in },
-    .{ .names = &.{ "C", "A2" }, .number = 3, .role = .in },
-    .{ .names = &.{ "G2A", "E1" }, .number = 4, .role = .in },
-    .{ .names = &.{ "G2B", "E2" }, .number = 5, .role = .in },
-    .{ .names = &.{ "G1", "E3" }, .number = 6, .role = .in },
-    .{ .names = &.{"Y7"}, .number = 7, .role = .out },
-    .{ .names = &.{"GND"}, .number = 8, .role = .gnd },
-    .{ .names = &.{"Y6"}, .number = 9, .role = .out },
-    .{ .names = &.{"Y5"}, .number = 10, .role = .out },
-    .{ .names = &.{"Y4"}, .number = 11, .role = .out },
-    .{ .names = &.{"Y3"}, .number = 12, .role = .out },
-    .{ .names = &.{"Y2"}, .number = 13, .role = .out },
-    .{ .names = &.{"Y1"}, .number = 14, .role = .out },
-    .{ .names = &.{"Y0"}, .number = 15, .role = .out },
-    .{ .names = &.{"VCC"}, .number = 16, .role = .vcc },
+    .{ .id = 1, .names = &.{ "A", "A0" }, .number = 1, .role = .in },
+    .{ .id = 2, .names = &.{ "B", "A1" }, .number = 2, .role = .in },
+    .{ .id = 3, .names = &.{ "C", "A2" }, .number = 3, .role = .in },
+    .{ .id = 4, .names = &.{ "G2A", "E1" }, .number = 4, .role = .in },
+    .{ .id = 5, .names = &.{ "G2B", "E2" }, .number = 5, .role = .in },
+    .{ .id = 6, .names = &.{ "G1", "E3" }, .number = 6, .role = .in },
+    .{ .id = 14, .names = &.{"Y7"}, .number = 7, .role = .out },
+    .{ .id = 15, .names = &.{"GND"}, .number = 8, .role = .gnd },
+    .{ .id = 13, .names = &.{"Y6"}, .number = 9, .role = .out },
+    .{ .id = 12, .names = &.{"Y5"}, .number = 10, .role = .out },
+    .{ .id = 11, .names = &.{"Y4"}, .number = 11, .role = .out },
+    .{ .id = 10, .names = &.{"Y3"}, .number = 12, .role = .out },
+    .{ .id = 9, .names = &.{"Y2"}, .number = 13, .role = .out },
+    .{ .id = 8, .names = &.{"Y1"}, .number = 14, .role = .out },
+    .{ .id = 7, .names = &.{"Y0"}, .number = 15, .role = .out },
+    .{ .id = 16, .names = &.{"VCC"}, .number = 16, .role = .vcc },
 };
 
 fn build(b: *sim.Builder, delays: []const u32, in: []root.Behind, out: []sim.Output) sim.Builder.Error!void {
