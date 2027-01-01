@@ -99,14 +99,16 @@ Several logical outputs may share a net: it is 0 or 1 if all that drive it agree
 
 ### Pull-ups and pull-downs
 
-**Decided (2027-01-01).** There are logical ones and behavioural ones.
+**Decided (2027-01-01).** There are logical ones and behavioural ones. Up and down on one net, a voltage divider, is permitted on a behavioural net and flagged on a logical one.
 
 Proposed:
 
 - **Logical:** a net that nothing drives is 1 with a pull-up and 0 with a pull-down, and not nc. Anything that drives wins. It takes over in the quantum the last output lets go, or after a delay of its own if it has one. Outputs that only ever drive 0 or nothing, with a pull-up, make a wired AND.
 - **Behavioural:** a resistor with a value. It is weak and not absent: against the net's capacitance it takes time, by the net's RC, and it adds to what an output that drives low must sink. With voltages on the net nothing is added to this.
 - **One netlist for both.** A resistor from a net to a supply is a pull toward it: on a logical net only the direction counts, on a behavioural one the value too. `net SDA U1.3 U2.5 pull=up` is a logical one without a part.
-- Up and down on one net have no logical answer, and are reported; behavioural ones divide the voltage. A resistor between two nets that are no supply has no logical meaning, and is reported there.
+- **A divider on a behavioural net** has one voltage and one resistance, worked out when the simulation is built. Undriven, each input reads that voltage by its own family: 220 ohm up and 330 down from 5 V give 3.0 V behind 132 ohm, high for LS and HCT and not surely so for HC, which needs 3.5 V at 5 V. An output that drives has to work against both.
+- **On a logical net** it is flagged where it stands in the netlist, and the design still runs: outputs that drive win as always, and undriven the net is unknown.
+- A resistor between two nets that are no supply has no logical meaning, and is reported there.
 
 ### Logic families
 
