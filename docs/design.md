@@ -25,7 +25,7 @@ Trials of 2027-01-01, in Chromium 159:
 - Castle, unchanged, built for `wasm32-freestanding` (1.3 MB, 385 KB compressed), imports nothing. It compiled two small programs in the page in some 35 to 55 ms each, and both gave the right answer.
 - Nodes run as one call for each kind took 1.2 ns each for 10,000 nodes, against 19 for an indirect call each and 21 for a call from JavaScript each.
 - A small module was compiled and put in place of another in some 30 µs, what the nodes held being kept.
-- gom4z's reactive layer does not build for this target yet: it starts threads and uses 64-bit atomics.
+- gom4z's reactive layer does not build for this target yet: it starts threads and uses 64-bit atomics. Its type table, references, transactions, reverse index, identity and saving do (tried 2027-01-01).
 
 ## Time
 
@@ -165,6 +165,35 @@ Where there is a gain, by trials of 2027-01-01 in Node's engine:
 - **In trying many inputs at once, twice.** With a bit for each pattern, a two-input gate takes 1.0 ns for a word of 64 patterns and the same for a `v128` of 128. This is how to compare a compiled component with its gates, or a mapping with its design, where time does not matter. `i64` gives most of it, and needs nothing new.
 
 The format is in [netlist.md](netlist.md); it may still change. It has parts and nets, not yet blocks or mappings.
+
+## The design as objects
+
+**Decided (2027-01-01).** The design is made of GOM objects (gom4z); the simulation is not, and stays flat arrays made from the design. Style attributes and display positions can be attached to gates, nets and components.
+
+Proposed, and nothing of it is built:
+
+| Class | Extends | Has |
+|---|---|---|
+| `Element` | | a name; an identity that outlives renaming and saving |
+| `Component` | `Element` | its type, and the block it is in |
+| `Gate`, `Chip` | `Component` | a gate its delays and level at first; a chip its type's |
+| `Block` | `Component` | what is inside it, such as a latch made of gates |
+| `Net` | `Element` | its supply, pull, wire length, and what drives it from outside |
+| `Pin` | | its component, its name there, and the net it is on |
+| `Sheet` | | a drawing: its name and its own style |
+| `Shown` | | an element, the sheet it is on, and a style |
+| `Placed` | `Shown` | a component's place on the grid, turned or mirrored; which unit of the chip |
+| `Wired` | `Shown` | a net's lines and the places of its labels |
+| `Style` | | a name, a style it is based on, and attributes, each of which may be left out |
+
+- **Looks are attached, and not part of what they are attached to.** `Shown` refers to the element; the element does not know of it, and the reverse index finds all there are. So an element may be drawn on several sheets or on none, a design read from a netlist has no looks until it is drawn, and a change of looks alone never touches the simulation.
+- **A chip may have several places on one sheet,** as the four gates of a 74HC00 are drawn apart. A net has no one place, but lines and labels.
+- **An attribute left out** is looked for in the style it is based on, then the sheet's, then the theme's. Attributes are fields with types (colour, line width, dash, fill, text size, hidden), and not names with values, so that a mistake is found and a property panel knows what to offer.
+- **What a simulation shows**, levels and changes, is drawn over the style and is not in it.
+- **Undo is Gatewise's.** A gom4z transaction says when a change is whole and what it changed, and has no way back, as decided there.
+- The netlist is a way in and out. What makes a simulation of a netlist now will make it of the objects.
+
+A trial with such classes (build, attach, find, save, read back) works in the browser: 93 KB compressed with all of gom4z it uses, and no imports.
 
 ## Mapping gates to ICs
 
