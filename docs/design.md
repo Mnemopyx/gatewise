@@ -81,6 +81,27 @@ Proposed. A wire combines what its drivers give, the stronger over the weaker: d
 - A wire released keeps its charge and moves to where its resistors and inputs take it. The times it leaves one level and reaches the other are worked out on release, for each kind of input.
 - An LS input gives current that whoever drives it low must take. Load, levels and where an undriven wire rests are worked out when the simulation is built, not while it runs.
 
+### Logic families
+
+**Decided (2027-01-01).** Behavioural gates must behave toward other logic families as real ones do.
+
+Proposed:
+
+- **A part is a function in a family.** 74LS138 and 74HC138 share their logic. The family gives the input stage, the output stage and, where nothing better is known, the delays. A loose gate is given a family too, by itself or for the whole design. One without is ideal: it reads and drives any net perfectly, and has to be given its delay.
+- **The family stays at the pins.** A component compiled whole keeps its input and output stages; only what is between them becomes equations.
+- **Pairs are judged when a simulation is built.** A net's state does not tell an LS high from an HC one, but what may drive a net is known. For each output and input on it, its levels are held against what the input needs, and the currents of all inputs against what the output can take.
+
+| From | To | Guaranteed at 4.5 V | |
+|---|---|---|---|
+| LS high, 2.7 V | HC, needs 3.15 V | no | typically works: 3.4 V, and the input switches near half the supply |
+| LS high, 2.7 V | HCT, needs 2 V | yes | what HCT is for |
+| LS low, 8 mA | LS, 0.4 mA each | yes | 20 inputs |
+| HC low, 4 mA | LS, 0.4 mA each | yes | 10 inputs |
+
+- **What typically works is simulated as working, and reported as not guaranteed.** When checking a design against guaranteed limits it reads as unknown instead. A pull-up on the net changes the judgement, and the time it takes to rise.
+- **An input nothing drives** is read as its family reads it: high for LS, unknown for HC and HCT.
+- With voltages on a net none of these rules are needed: they come out of the same stages.
+
 ### Voltage on a wire
 
 **Decided (2027-01-01).** There is to be a mode where a net between components has a voltage and not one of the eight states. Each gate's input stage determines when it triggers. An input may be a Schmitt trigger, for hysteresis.
