@@ -153,6 +153,10 @@ Proposed:
 
 **Decided (2027-01-01).** A netlist format to begin with, and GravenScript (Castle) for typical code sections. Where it makes sense, trees may be given to Castle directly without text.
 
+**Decided (2027-01-01).** That is done by using Castle's IR directly, from Gatewise. Nothing is added to Castle for it: no interface made for us, and only features that Castle itself has a use for.
+
+Trial of 2027-01-01, with Castle's files as they are: a root file of our own beside a copy of `src/castle` that the build makes gives `ir.zig` (the trees and `Make`, which builds them), `optimize.zig` and `wasm.zig`. The equations of a 74HC138, made as trees, became a module of 139 bytes that gave all 64 rows of its table, in the host's memory. Built for the browser without the parser this is 109 KB, 39 KB compressed, and the module was made and ready in 8 ms. The IR is not documented, so what we rely on is pinned by Castle's commit and by tests here.
+
 The format is in [netlist.md](netlist.md); it may still change. It has parts and nets, not yet blocks or mappings.
 
 ## Mapping gates to ICs
@@ -208,7 +212,7 @@ Proposed:
 - **Setup and hold at the pins** follow from the same delays: those to a register's data against those to its clock.
 - **Triggered mode** learns from the equation what each output wants, and when: nothing while it is not driven.
 - **Opened to be looked into,** it is changed for its gates between quanta. They take over the registers, and their levels follow from them and the inputs; what was on its way inside is run again as when a path is activated.
-- The equations are trees already, and go to Castle as trees, not as text. Parts written by hand are GravenScript.
+- The equations are trees already, and are made as Castle's IR, not as text. Parts written by hand are GravenScript.
 - The gates are what the model is tested against.
 
 Three chips are modelled by hand in this way (`src/parts`), to learn what a compiler has to make: 74HC138, 74HC161, 74HC574. From them:

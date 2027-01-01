@@ -21,6 +21,8 @@ zig build bench                       # how fast the simulation is
 
 Behind a proxy Zig cannot fetch: with Graven checked out beside, `python3 ../graven/scripts/zig-prefetch.py --root .` caches the packages.
 
+Castle's IR may be used directly; whatever that takes is written here. Nothing goes into Castle that Castle has no use for itself (Mnemopyx, 2027-01-01).
+
 Each part of Gatewise is a library of its own under `src/`, a module in `build.zig`. `app/web.zig` is all that JavaScript may call; keep it small, as the interface is to be an app over WebGPU and not one of HTML and JavaScript.
 
 A chip (`src/parts`) is written from its data sheet, which is named in it, and once more in VHDL from the same sheet (`bench/chips.vhd`), to be compared.
