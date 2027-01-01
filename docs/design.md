@@ -105,11 +105,18 @@ Proposed: each kind of node is a module of its own, put in place between quanta.
 
 **Decided (2027-01-01).** In time, a CAD application for the design, mostly an app over WebGPU and not a traditional one of HTML, CSS and JavaScript. A component may show that its output changed, and the state. Changes are filtered into a queue for the UI.
 
-Proposed: the queue names each changed output once, with a count, and the UI reads the newest state. The app is Zig, in Wasm like the simulation, and the two share memory or pass the queue between them.
+Proposed: the app is Zig, in Wasm like the simulation.
 
 **Decided (2027-01-01).** The interface library is our own, its elements reactive and not redrawn each frame as an immediate-mode library's are. It is to be brought to Graven afterwards, in place of DVUI.
 
-Proposed: what changes many times a second in great number (wires lit, waveforms) is data the GPU draws from, not an element each.
+**Decided (2027-01-01).** The canvas that shows the design and its simulation is immediate mode.
+
+Proposed:
+
+- The canvas is one element among the reactive ones. It draws what is in view afresh, but only in a frame where the view, the design or the simulation changed.
+- It reads the newest state of what it draws straight from the simulation, with no queue. Each output also has a count of its changes, so that a pulse shorter than a frame still shows.
+- The queue is for the reactive elements, such as a list of watched signals: each changed output once a frame.
+- Both draw through one list of drawing commands.
 
 ## Open
 
