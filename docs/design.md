@@ -65,6 +65,18 @@ Proposed: a modifier acts only when a signal is sent.
 
 Factors multiply, then offsets add, then the sum is rounded once, to no less than one quantum. What is random comes from a seed, the signal and the quantum it is sent in, so a run can be repeated, and is the same whether or not what went before was computed. With every modifier at zero the run is exactly the ideal one.
 
+### Failures
+
+**Decided (2027-01-02).** A failure of a sort that may occur in the real world is a success of the simulation. It happens as it would on a board, and what follows from it is simulated too. Judging a design against guaranteed limits is another matter, and for the design rule check.
+
+So **unknown** is for what the simulation has nothing to tell from, and not for what goes wrong. It still says unknown in places where a board would have a level, which are to be replaced. Proposed for each:
+
+- *Data that changes as the clock does:* a flip-flop takes the old or the new, and now and then is late to settle. Now it takes what is there in that quantum, and is never late.
+- *Two outputs against each other:* the one that drives harder has its way, which for LS is mostly the one that drives low.
+- *A net that nothing drives* keeps its level for a while by its charge, and then goes where leakage takes it.
+- *A resistor too large* for the LS inputs on its net gives a voltage, and that is high or low to each.
+- *At power-on* each flip-flop and latch has some level, by a seed, so that a run can be had again.
+
 ### Latches and rings
 
 **Decided (2027-01-01).** Both kinds of latch are valid: one made of gates that takes time to stabilize, and a direct one. A ring of inverters must work with no other timing element.
@@ -119,7 +131,7 @@ Proposed:
   - **A limit for a net** (**decided 2027-01-01**): `gap=5ns` is how long nothing is to drive it between one output and the next. It is judged at the worst, not as simulated: the one output as late to let go as it may be, and the other as early to drive. What broke it is told with the turn that came closest, while it runs.
   - *What the worst leaves out:* only the two outputs' own delays are taken at their extremes. That a decoder before one of them may be slow as well is not counted, as the same decoder may be before both. To see that, simulate with `timing=` on the parts it is about.
   - *Separate times* to go high and low, to drive high and low, and to let go of high and low, where a sheet has them, as those of LS do (built).
-  - **Later a design rule check** (**decided 2027-01-01**): such limits are to be part of one. A failure as such is part of the simulation: it happens there, with what follows from it, and is not only told.
+  - **Later a design rule check** (**decided 2027-01-01**): such limits are to be part of one.
 - **Active pulls** (**decided 2027-01-01** that they are to be considered). Few simulators have them, as far as we know, though VHDL's weak levels allow for them. What they have in common is that the pull changes while time runs. So a pull is an output that is *weak*: its level counts only where no other output drives, it is in conflict with none, and two weak ones that disagree leave the net unknown. Built:
   - *Switched* (`pull`): by a signal, as the port pins of many controllers have it. It may also change between up and down.
   - *Bus hold* (`keeper`, and `.hold` for an input with one inside): a weak output that follows its own net a quantum later, and so keeps its last level when the last driver lets go. A pulse shorter than that does not turn it.

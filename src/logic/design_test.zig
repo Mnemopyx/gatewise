@@ -885,7 +885,7 @@ test "a resistor to ground has to take what LS inputs drive" {
     var l: Loaded = try .init(gpa, "supply V 5V\nsupply G 0V\nU1 74LS04\nU2 74HC138\nR1 10k\nnet V U1.VCC U2.VCC U2.G1\nnet G U1.GND U2.GND R1.2 U2.B U2.C U2.G2A U2.G2B\nnet X U1.1A R1.1\nnet N U1.2A U2.A\n");
     defer l.deinit();
     try l.expectProblems(
-        \\8:5: X is pulled down by 10000 ohm, and its inputs drive 0.4 mA into it: that makes 4.00 V, and low is no more than 0.8. It is unknown while nothing else drives it
+        \\8:5: X is pulled down by 10000 ohm, too much to be sure of a low: its inputs may drive 0.4 mA into it, and 0.8 V is the most that is low. It is unknown while nothing else drives it
         \\9:5: nothing drives N but its TTL inputs, lightly: high to them, and unknown to the others on it
         \\
     );

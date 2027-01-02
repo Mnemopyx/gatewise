@@ -1,7 +1,7 @@
 # Inputs of LS drive their net, lightly. G1 drives BUS and lets go at 200 ns.
 # From then on U1, an LS part, takes BUS for high, and U2, in no family, cannot
 # tell. R1 holds OFF low once G2 has let go. It has to take what the LS input
-# drives: with 10k that makes 4 V across it, and OFF is unknown.
+# drives: 10k is too much to do so, and OFF is unknown.
 design light_drive
 supply VCC 5V
 supply GND 0V

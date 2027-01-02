@@ -248,7 +248,9 @@ const Maker = struct {
             return if (d.light > 0) .light else .none;
         }
 
-        /// The voltage that what the inputs drive makes across the resistors.
+        /// The voltage that what the inputs drive would make across the
+        /// resistors if it were as much at any voltage. It gets less as that
+        /// rises, so this is right up to what is low, and too much above.
         fn dropped(d: *const Draft) f64 {
             return d.light * 1e-3 / d.ground;
         }
@@ -564,7 +566,7 @@ const Maker = struct {
                 if (supplyLevel(s) == .unknown and d.inputs.items.len > 0) try m.problem(s.name, "{s} is less than 0 V, which means nothing to logical inputs", .{s.name});
             } else if (d.up and (d.down or d.ground > 0)) try m.problem(net.name, "{s} is pulled up and down: a logical net is unknown then while nothing drives it", .{net.name});
             if (supply == null and !d.up and !d.down and d.ground > 0 and d.pull() == .unknown)
-                try m.problem(net.name, "{s} is pulled down by {d:.0} ohm, and its inputs drive {d:.1} mA into it: that makes {d:.2} V, and low is no more than {d}. It is unknown while nothing else drives it", .{ net.name, 1 / d.ground, d.light, d.dropped(), Draft.most_low });
+                try m.problem(net.name, "{s} is pulled down by {d:.0} ohm, too much to be sure of a low: its inputs may drive {d:.1} mA into it, and {d} V is the most that is low. It is unknown while nothing else drives it", .{ net.name, 1 / d.ground, d.light, Draft.most_low });
             if (d.drivers.items.len == 0 and d.inputs.items.len > 0 and d.pull() == .none) try m.problem(net.name, "nothing drives {s}", .{net.name});
             if (d.drivers.items.len == 0 and d.pull() == .light and d.needs)
                 try m.problem(net.name, "nothing drives {s} but its TTL inputs, lightly: high to them, and unknown to the others on it", .{net.name});
